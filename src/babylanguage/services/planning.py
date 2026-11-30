@@ -1,4 +1,4 @@
-"""Agenda: number of known words to review per day, and a profile summary."""
+"""Agenda: number of words "en cours" to review per day, and a profile summary."""
 
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -25,7 +25,7 @@ async def agenda(
         select(day_col, func.count())
         .where(
             ProfileWord.profile_id == profile.id,
-            ProfileWord.status == WordStatus.KNOWN,
+            ProfileWord.status == WordStatus.LEARNING,
             ProfileWord.hidden.is_(False),
             ProfileWord.due_on <= end,
         )
@@ -60,7 +60,9 @@ async def account_summary(db: AsyncSession, account_id: int) -> AccountSummary:
         await db.execute(
             select(
                 func.count().filter(ProfileWord.status == WordStatus.KNOWN),
-                func.count().filter(ProfileWord.status == WordStatus.LEARNING),
+                func.count().filter(
+                    ProfileWord.status.in_((WordStatus.TO_LEARN, WordStatus.LEARNING))
+                ),
             )
             .join(Profile, Profile.id == ProfileWord.profile_id)
             .where(Profile.account_id == account_id)

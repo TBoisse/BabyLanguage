@@ -10,6 +10,7 @@ export const colors = {
   muted: "#a3a3a3",
   faint: "#737373",
   red: "#f87171",
+  orange: "#f97316",
   yellow: "#facc15",
 };
 
@@ -17,6 +18,7 @@ export const colors = {
 export const stateBackground: Record<WordStatus | "hidden", string> = {
   unknown: "transparent",
   seen: "rgba(239, 68, 68, 0.2)",
+  to_learn: "rgba(249, 115, 22, 0.2)",
   learning: "rgba(250, 204, 21, 0.2)",
   known: "rgba(34, 197, 94, 0.2)",
   hidden: "rgba(115, 115, 115, 0.1)",

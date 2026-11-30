@@ -34,7 +34,8 @@ def _enum(cls: type[StrEnum], name: str) -> Enum:
 class WordStatus(StrEnum):
     UNKNOWN = "unknown"  # no colour
     SEEN = "seen"  # red: already encountered, not being learned
-    LEARNING = "learning"  # yellow
+    TO_LEARN = "to_learn"  # orange: "à apprendre", chosen by the user, never reviewed yet
+    LEARNING = "learning"  # yellow: "en cours", reached only through a first review
     KNOWN = "known"  # green
 
 
@@ -52,8 +53,8 @@ class ExtractionStatus(StrEnum):
 
 
 class StudyKind(StrEnum):
-    KNOWN = "known"
-    LEARNING = "learning"
+    REVIEW = "review"  # word "en cours" due for review (quota n)
+    NEW = "new"  # word "à apprendre", first review (quota m)
 
 
 class Language(Base):
@@ -91,8 +92,8 @@ class Profile(Base):
     )
     source_lang: Mapped[str] = mapped_column(ForeignKey("languages.code"))
     target_lang: Mapped[str] = mapped_column(ForeignKey("languages.code"))
-    daily_known: Mapped[int] = mapped_column(Integer, default=20)  # n
-    daily_learning: Mapped[int] = mapped_column(Integer, default=10)  # m
+    daily_known: Mapped[int] = mapped_column(Integer, default=20)  # n: reviews ("en cours")
+    daily_learning: Mapped[int] = mapped_column(Integer, default=10)  # m: new words ("à apprendre")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -157,8 +158,8 @@ class ProfileWord(Base):
         _enum(WordStatus, "word_status"), default=WordStatus.SEEN
     )
     hidden: Mapped[bool] = mapped_column(Boolean, default=False)
-    degree: Mapped[int] = mapped_column(Integer, default=0)  # learning degree (known words)
-    due_on: Mapped[date | None] = mapped_column(Date)  # next review (known words)
+    degree: Mapped[int] = mapped_column(Integer, default=0)  # learning degree ("en cours")
+    due_on: Mapped[date | None] = mapped_column(Date)  # next review ("en cours")
     last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -206,7 +207,8 @@ class ExtractionWord(Base):
 
 
 class StudySession(Base):
-    """Today's review stack: frozen the first time it is opened during the day."""
+    """Today's review stack. Topped up to the profile quotas each time it is opened during
+    the day: every word drawn today (done or not) counts towards its quota."""
 
     __tablename__ = "study_sessions"
     __table_args__ = (UniqueConstraint("profile_id", "day"),)

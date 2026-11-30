@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from babylanguage.api import extraction as extraction_api
 from babylanguage.api.auth import authenticate, register_account
-from babylanguage.api.learning import study_state
+from babylanguage.api.learning import study_preview
 from babylanguage.api.profiles import create_profile
 from babylanguage.api.schemas import ProfileIn, RegisterIn
 from babylanguage.config import get_settings
@@ -150,7 +150,7 @@ async def planning_page(request: Request, db: SessionDep, account: WebAccount, p
         profile=profile,
         summary=await planning.account_summary(db, account.id),
         counts=await planning.status_counts(db, profile),
-        study=await study_state(db, profile, today),
+        study=await study_preview(db, profile, today),
         agenda=await planning.agenda(db, profile, today, 28),
         today=today,
     )

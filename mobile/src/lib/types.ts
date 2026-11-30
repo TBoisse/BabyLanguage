@@ -1,7 +1,7 @@
 // Shapes returned by the FastAPI JSON API (src/babylanguage/api/schemas.py).
 
-export type WordStatus = "unknown" | "seen" | "learning" | "known";
-export type WordAction = "unknown" | "learning" | "known" | "hide" | "show";
+export type WordStatus = "unknown" | "seen" | "to_learn" | "learning" | "known";
+export type WordAction = "unknown" | "to_learn" | "known" | "hide" | "show";
 
 export interface Word {
   lemma_id: number;
@@ -58,7 +58,7 @@ export interface ExtractionDetail extends Extraction {
 export interface StudyCard {
   item_id: number;
   word: Word;
-  kind: "known" | "learning";
+  kind: "review" | "new";
 }
 
 export interface Study {

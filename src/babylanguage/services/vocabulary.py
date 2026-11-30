@@ -1,7 +1,6 @@
 """Vocabulary list of a profile and word state changes."""
 
 from dataclasses import dataclass
-from datetime import date
 from enum import StrEnum
 from itertools import batched
 
@@ -9,7 +8,6 @@ from sqlalchemy import Select, and_, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from babylanguage import srs
 from babylanguage.models import (
     AccountLemma,
     ExtractionWord,
@@ -23,7 +21,7 @@ from babylanguage.models import (
 
 class WordAction(StrEnum):
     UNKNOWN = "unknown"
-    LEARNING = "learning"
+    TO_LEARN = "to_learn"  # "en cours" cannot be set: a word becomes it on its first review
     KNOWN = "known"
     HIDE = "hide"
     SHOW = "show"
@@ -143,7 +141,7 @@ async def get_word(db: AsyncSession, profile: Profile, lemma_id: int) -> WordRow
 
 
 async def apply_action(
-    db: AsyncSession, profile: Profile, lemma_id: int, action: WordAction, today: date
+    db: AsyncSession, profile: Profile, lemma_id: int, action: WordAction
 ) -> None:
     pw = await db.get(ProfileWord, (profile.id, lemma_id))
     if pw is None:
@@ -163,9 +161,10 @@ async def apply_action(
         case WordAction.KNOWN:
             if pw.status != WordStatus.KNOWN:
                 pw.status = WordStatus.KNOWN
-                pw.due_on = srs.next_due(today, pw.degree)
-        case WordAction.LEARNING:
-            pw.status = WordStatus.LEARNING
+                pw.due_on = None  # learned words leave the review cycle
+        case WordAction.TO_LEARN:
+            pw.status = WordStatus.TO_LEARN
+            pw.degree = 0
             pw.due_on = None
         case WordAction.UNKNOWN:
             pw.status = WordStatus.UNKNOWN

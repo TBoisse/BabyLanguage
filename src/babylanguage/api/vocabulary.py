@@ -7,7 +7,7 @@ from babylanguage.db import SessionDep
 from babylanguage.models import Lemma, WordStatus
 from babylanguage.security import CurrentAccount
 from babylanguage.services import vocabulary
-from babylanguage.services.common import get_owned_profile, today_for
+from babylanguage.services.common import get_owned_profile
 
 router = APIRouter(tags=["vocabulary"])
 
@@ -43,5 +43,5 @@ async def word_action(
     lemma = await db.get(Lemma, lemma_id)
     if lemma is None or lemma.language_code != profile.source_lang:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Mot introuvable")
-    await vocabulary.apply_action(db, profile, lemma_id, data.action, today_for(account))
+    await vocabulary.apply_action(db, profile, lemma_id, data.action)
     return await vocabulary.get_word(db, profile, lemma_id)

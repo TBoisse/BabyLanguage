@@ -109,7 +109,7 @@ function DailySettings({ profile }: { profile: Profile }) {
         body: { daily_known: Number(dailyKnown) || 0, daily_learning: Number(dailyLearning) || 0 },
       });
       await refresh();
-      setMessage("Pris en compte à partir de la prochaine session.");
+      setMessage("Enregistré.");
     } catch (e) {
       setMessage((e as Error).message);
     }
@@ -119,11 +119,11 @@ function DailySettings({ profile }: { profile: Profile }) {
     <View style={[ui.card, { gap: 12 }]}>
       <View style={{ flexDirection: "row", gap: 12 }}>
         <View style={{ flex: 1 }}>
-          <Text style={ui.label}>Mots appris / jour</Text>
+          <Text style={ui.label}>Révisions / jour</Text>
           <Input keyboardType="number-pad" value={dailyKnown} onChangeText={setDailyKnown} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={ui.label}>Mots en cours / jour</Text>
+          <Text style={ui.label}>Nouveaux mots / jour</Text>
           <Input keyboardType="number-pad" value={dailyLearning} onChangeText={setDailyLearning} />
         </View>
       </View>

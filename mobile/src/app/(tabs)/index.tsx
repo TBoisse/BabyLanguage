@@ -84,6 +84,7 @@ export default function PlanningScreen() {
             </Text>
             <View style={styles.counts}>
               <Dot color="#ef4444" value={data.counts.seen} />
+              <Dot color={colors.orange} value={data.counts.to_learn} />
               <Dot color={colors.yellow} value={data.counts.learning} />
               <Dot color={colors.accent} value={data.counts.known} />
             </View>
@@ -126,7 +127,7 @@ export default function PlanningScreen() {
             );
           })}
         </View>
-        <Text style={[ui.muted, { fontSize: 12 }]}>Nombre de mots appris à réviser par jour.</Text>
+        <Text style={[ui.muted, { fontSize: 12 }]}>Nombre de mots en cours à réviser par jour.</Text>
       </ScrollView>
     </Screen>
   );

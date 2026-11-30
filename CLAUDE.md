@@ -43,13 +43,13 @@ Configuration through environment variables prefixed with `BL_` (see `config.py`
 
 - An **account** has several **profiles**; profile = source language (being learned) + target language (translations). Languages: fr, en, es, it, el, ru, ja, pt, nb (registry: `languages.py`, synced into the `languages` table at startup).
 - Only **base forms** count (no conjugation/grammar), and only **nouns, adjectives, verbs, adverbs**.
-- **Vocabulary** (main feature): words of the source language sorted by frequency in the language. Row = frequency rank, word (+ small reading underneath for ideographic languages), translation, number of encounters **per account**, "⋯" menu (unknown / learning / learned / hide). Background: none = unknown, red = seen, yellow = learning, green = learned, transparent grey = hidden.
+- **Vocabulary** (main feature): words of the source language sorted by frequency in the language. Row = frequency rank, word (+ small reading underneath for ideographic languages), translation, number of encounters **per account**, "⋯" menu (unknown / à apprendre / learned / hide). Background: none = unknown, red = seen, orange = à apprendre (`to_learn`), yellow = en cours (`learning`), green = learned, transparent grey = hidden.
 - **Extraction**: text, YouTube link (subtitles, otherwise free speech-to-text), any video. Increments encounters; result sorted by occurrences in the source then frequency in the language, same display as the vocabulary. Source not in the source language → error; passages in another language are ignored.
-- **Learning** (Anki style): every day `n` learned words that are due + `m` words being learned (profile settings), drawn uniformly. Buttons Encore (degree → 0 for a learned word, back to the end of today's stack), Difficile (+1), Correct (+"normal"). Degree = bounded positive integer.
+- **Learning** (Anki style): every day `n` reviews of words **en cours** that are due + `m` new words **à apprendre** (profile settings `daily_known` / `daily_learning`), drawn uniformly. **Learned words are never drawn** (neither learned nor reviewed). "À apprendre" is set by the user; "en cours" cannot be set: a word becomes it with its first review (any rating). Buttons Encore (degree → 0, back to the end of today's stack), Difficile (+1), Correct (+"normal"). Degree = bounded positive integer.
 - **UI**: primary `#0a0a0a`, accent `#22c55e`, no gradients, at most one large text per page, no useless text; the goal is quality of life. Mobile: bottom bar with 5 icons (Planning, Extraire, Vocabulaire, Apprendre, Profil), active icon slightly larger with its title underneath. Desktop: home = user summary + profile summary on one line, agenda below.
 - **Imposed stack**: Python 3.13, FastAPI, PostgreSQL, Kong, docker compose, `pyproject.toml` + uv, website in plain HTML/JS + Tailwind v4 + Jinja2. Mobile: Expo app in `mobile/`, **Android only for now** (user's decision: iOS postponed).
 - **No file storage for now** (MinIO dropped at the user's request; the open-source project is archived anyway). An uploaded video is written to a temporary file (`BL_UPLOAD_DIR`), transcribed then deleted; only its metadata (name, size, SHA-256) is kept so it never has to be uploaded again (`services/uploads.py`). Same principle for an already processed YouTube link.
-- Maximum interval between two reviews: **30 days**. Moving a word from "learning" to "learned": **manual** (user's decision).
+- Maximum interval between two reviews: **30 days**. Moving a word from "en cours" to "learned": **manual** (user's decision).
 
 ## Architecture
 
@@ -80,8 +80,8 @@ Configuration through environment variables prefixed with `BL_` (see `config.py`
 - Rank shown to the left of each word (vocabulary and extraction): `row_number()` over `zipf` computed on the whole language **before** filters (`vocabulary._ranks`), so it stays stable while searching/filtering; no rank when `zipf = 0` (word missing from the frequency lists).
 - Encounters at account level (`account_lemmas`), state per profile (`profile_words`). No `profile_words` row = unknown. An extraction moves `unknown` → `seen` (even a word manually set back to unknown).
 - `hidden` is independent from the status; the front end computes `data-state` (hidden wins) for the colour.
-- `study_sessions`/`study_items`: today's stack is drawn once (first opening of the day, in the account's time zone) then frozen; changing n/m only applies from the next day.
-- The degree only applies to **learned** words; for a word being learned, Difficile/Correct just remove it from today's stack.
+- `study_sessions`/`study_items`: today's stack (day in the account's time zone) is drawn only by the learning screen (the planning shows a read-only `learning.preview`), and topped up to n/m each time it is opened: every word drawn today, done or not, counts towards its quota. `study_kind`: `review` (n) / `new` (m).
+- The degree and `due_on` only apply to words **en cours**; Encore sets `due_on` to today so an unfinished stack brings the word back the next day. Setting a word to à apprendre resets its degree.
 
 ### Known pitfalls
 

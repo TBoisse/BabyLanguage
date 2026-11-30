@@ -9,9 +9,11 @@ import { Button, ErrorText, Loading, Screen, ui } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { colors } from "@/lib/theme";
-import type { Study } from "@/lib/types";
+import type { Study, WordStatus } from "@/lib/types";
 
 type Rating = "again" | "hard" | "good";
+
+const CARD_LABELS: Partial<Record<WordStatus, string>> = { to_learn: "À APPRENDRE", learning: "EN COURS" };
 
 export default function LearnScreen() {
   const { profile } = useSession();
@@ -66,7 +68,7 @@ export default function LearnScreen() {
       {card ? (
         <>
           <Pressable style={styles.card} onPress={() => setRevealed(true)}>
-            {card.kind === "learning" ? <Text style={styles.kind}>EN COURS</Text> : null}
+            {CARD_LABELS[card.word.status] ? <Text style={styles.kind}>{CARD_LABELS[card.word.status]}</Text> : null}
             <Text style={styles.word}>{card.word.text}</Text>
             {card.word.reading ? <Text style={styles.reading}>{card.word.reading}</Text> : null}
             <Text style={[styles.translation, !revealed && { opacity: 0 }]}>{card.word.translation ?? "—"}</Text>

@@ -29,13 +29,12 @@
   {% if profile %}
   <section class="card">
     <form method="post" action="/profile/{{ profile.id }}/settings" class="grid grid-cols-2 gap-3">
-      <label class="flex flex-col gap-1 text-sm text-neutral-400">Mots appris / jour
+      <label class="flex flex-col gap-1 text-sm text-neutral-400">Révisions / jour
         <input type="number" name="daily_known" min="0" max="1000" value="{{ profile.daily_known }}">
       </label>
-      <label class="flex flex-col gap-1 text-sm text-neutral-400">Mots en cours / jour
+      <label class="flex flex-col gap-1 text-sm text-neutral-400">Nouveaux mots / jour
         <input type="number" name="daily_learning" min="0" max="1000" value="{{ profile.daily_learning }}">
       </label>
-      <p class="col-span-2 text-xs text-neutral-500">Pris en compte à partir de la prochaine session.</p>
       <button class="btn-ghost col-span-2">Enregistrer</button>
     </form>
   </section>

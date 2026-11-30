@@ -19,6 +19,7 @@ const FILTERS = [
   ["", "Tous"],
   ["unknown", "Inconnus"],
   ["seen", "Vus"],
+  ["to_learn", "À apprendre"],
   ["learning", "En cours"],
   ["known", "Appris"],
 ] as const;

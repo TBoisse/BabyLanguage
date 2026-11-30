@@ -46,6 +46,9 @@
   .word-row[data-state="seen"] {
     @apply bg-red-500/20;
   }
+  .word-row[data-state="to_learn"] {
+    @apply bg-orange-500/20;
+  }
   .word-row[data-state="learning"] {
     @apply bg-yellow-400/20;
   }
@@ -62,6 +65,9 @@
   }
   .word-chip[data-state="seen"] {
     @apply bg-red-500/25;
+  }
+  .word-chip[data-state="to_learn"] {
+    @apply bg-orange-500/25;
   }
   .word-chip[data-state="learning"] {
     @apply bg-yellow-400/25;

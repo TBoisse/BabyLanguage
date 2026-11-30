@@ -4,7 +4,8 @@ import random
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from babylanguage import srs
@@ -25,51 +26,107 @@ class Progress:
     total: int
 
 
-async def _random_lemmas(
-    db: AsyncSession, profile: Profile, status: WordStatus, limit: int, today: date
-) -> list[int]:
-    """Uniform draw among eligible words."""
-    if limit <= 0:
-        return []
+# Word status drawn for each kind of card. Learned words ("appris") are never drawn.
+_STATUS = {StudyKind.REVIEW: WordStatus.LEARNING, StudyKind.NEW: WordStatus.TO_LEARN}
+
+
+def _quota(profile: Profile, kind: StudyKind) -> int:
+    return profile.daily_known if kind == StudyKind.REVIEW else profile.daily_learning
+
+
+def _eligible(profile: Profile, kind: StudyKind, today: date, session_id: int | None) -> Select:
+    """Words that may join today's stack: right status, not hidden, due (reviews of words
+    "en cours") and not drawn yet today."""
     stmt = select(ProfileWord.lemma_id).where(
         ProfileWord.profile_id == profile.id,
-        ProfileWord.status == status,
+        ProfileWord.status == _STATUS[kind],
         ProfileWord.hidden.is_(False),
     )
-    if status == WordStatus.KNOWN:
+    if kind == StudyKind.REVIEW:
         stmt = stmt.where(ProfileWord.due_on <= today)
-    return list((await db.scalars(stmt.order_by(func.random()).limit(limit))).all())
+    if session_id is not None:
+        drawn = select(StudyItem.lemma_id).where(StudyItem.session_id == session_id)
+        stmt = stmt.where(ProfileWord.lemma_id.not_in(drawn))
+    return stmt
+
+
+async def _drawn_per_kind(db: AsyncSession, session_id: int | None) -> dict[StudyKind, int]:
+    """Cards already drawn today per kind, done or not: they count towards the quotas."""
+    counts = dict.fromkeys(StudyKind, 0)
+    if session_id is not None:
+        rows = await db.execute(
+            select(StudyItem.kind, func.count())
+            .where(StudyItem.session_id == session_id)
+            .group_by(StudyItem.kind)
+        )
+        counts.update(dict(rows.tuples().all()))
+    return counts
 
 
 async def get_or_create_session(db: AsyncSession, profile: Profile, today: date) -> StudySession:
-    """Today's stack is drawn only once, the first time it is opened during the day."""
+    """Today's stack, topped up to the quotas with words that became eligible since it was
+    last opened (e.g. words just set to "à apprendre"). Already drawn words count towards
+    the quotas, so the daily totals never exceed n and m."""
+    await db.execute(
+        insert(StudySession)
+        .values(profile_id=profile.id, day=today)
+        .on_conflict_do_nothing(index_elements=["profile_id", "day"])
+    )
+    # Row lock: two concurrent openings must not draw the same words twice.
     session = await db.scalar(
-        select(StudySession).where(StudySession.profile_id == profile.id, StudySession.day == today)
+        select(StudySession)
+        .where(StudySession.profile_id == profile.id, StudySession.day == today)
+        .with_for_update()
     )
-    if session is not None:
-        return session
-    session = StudySession(profile_id=profile.id, day=today)
-    db.add(session)
-    await db.flush()
-    known = await _random_lemmas(db, profile, WordStatus.KNOWN, profile.daily_known, today)
-    learning = await _random_lemmas(db, profile, WordStatus.LEARNING, profile.daily_learning, today)
-    items = [(lid, StudyKind.KNOWN) for lid in known] + [
-        (lid, StudyKind.LEARNING) for lid in learning
-    ]
-    random.shuffle(items)
-    db.add_all(
-        StudyItem(session_id=session.id, lemma_id=lid, kind=kind, position=i)
-        for i, (lid, kind) in enumerate(items)
-    )
+    drawn = await _drawn_per_kind(db, session.id)
+    new: list[tuple[int, StudyKind]] = []
+    for kind in StudyKind:
+        missing = _quota(profile, kind) - drawn[kind]
+        if missing > 0:
+            stmt = (
+                _eligible(profile, kind, today, session.id).order_by(func.random()).limit(missing)
+            )
+            new += [(lid, kind) for lid in (await db.scalars(stmt)).all()]
+    if new:
+        random.shuffle(new)
+        last = await db.scalar(
+            select(func.max(StudyItem.position)).where(StudyItem.session_id == session.id)
+        )
+        start = -1 if last is None else last
+        db.add_all(
+            StudyItem(session_id=session.id, lemma_id=lid, kind=kind, position=start + 1 + i)
+            for i, (lid, kind) in enumerate(new)
+        )
     await db.commit()
     return session
 
 
-async def progress(db: AsyncSession, session: StudySession) -> Progress:
+async def preview(db: AsyncSession, profile: Profile, today: date) -> Progress:
+    """Today's progress as the stack would be after a top-up, without drawing anything
+    (planning page: only the learning page draws the stack)."""
+    session_id = await db.scalar(
+        select(StudySession.id).where(
+            StudySession.profile_id == profile.id, StudySession.day == today
+        )
+    )
+    done, total = 0, 0
+    if session_id is not None:
+        prog = await progress(db, session_id)
+        done, total = prog.done, prog.total
+    drawn = await _drawn_per_kind(db, session_id)
+    for kind in StudyKind:
+        missing = _quota(profile, kind) - drawn[kind]
+        if missing > 0:
+            eligible = _eligible(profile, kind, today, session_id).subquery()
+            total += min(missing, await db.scalar(select(func.count()).select_from(eligible)))
+    return Progress(done, total)
+
+
+async def progress(db: AsyncSession, session_id: int) -> Progress:
     done, total = (
         await db.execute(
             select(func.count().filter(StudyItem.done.is_(True)), func.count()).where(
-                StudyItem.session_id == session.id
+                StudyItem.session_id == session_id
             )
         )
     ).one()
@@ -90,18 +147,22 @@ async def answer(
 ) -> None:
     pw = await db.get_one(ProfileWord, (profile.id, item.lemma_id))
     before = pw.degree
-    if pw.status == WordStatus.KNOWN:
+    studied = pw.status in (WordStatus.TO_LEARN, WordStatus.LEARNING)
+    if studied:
+        # The first review turns "à apprendre" into "en cours", whatever the rating.
+        pw.status = WordStatus.LEARNING
         pw.degree = srs.next_degree(before, rating)
-    if rating == srs.Rating.AGAIN:
+        # Encore: due today, so an unfinished stack brings the word back tomorrow.
+        pw.due_on = today if rating == srs.Rating.AGAIN else srs.next_due(today, pw.degree)
+    if studied and rating == srs.Rating.AGAIN:
         # Back to the end of today's stack.
         max_position = await db.scalar(
             select(func.max(StudyItem.position)).where(StudyItem.session_id == item.session_id)
         )
         item.position = (max_position or 0) + 1
     else:
+        # Done (or the word left the learning cycle since it was drawn, e.g. set to learned).
         item.done = True
-        if pw.status == WordStatus.KNOWN:
-            pw.due_on = srs.next_due(today, pw.degree)
     pw.last_reviewed_at = datetime.now(UTC)
     db.add(
         ReviewLog(

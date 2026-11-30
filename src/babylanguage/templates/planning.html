@@ -16,6 +16,7 @@
       <p class="font-medium">{{ src.name }} <span class="text-neutral-500">→ {{ tgt.name }}</span></p>
       <p class="mt-1 flex flex-wrap gap-x-3 text-sm text-neutral-400">
         <span><span class="mr-1 inline-block size-2 rounded-full bg-red-500"></span>{{ counts["seen"] }}</span>
+        <span><span class="mr-1 inline-block size-2 rounded-full bg-orange-500"></span>{{ counts["to_learn"] }}</span>
         <span><span class="mr-1 inline-block size-2 rounded-full bg-yellow-400"></span>{{ counts["learning"] }}</span>
         <span><span class="mr-1 inline-block size-2 rounded-full bg-accent"></span>{{ counts["known"] }}</span>
       </p>
@@ -40,6 +41,6 @@
     </div>
     {% endfor %}
   </div>
-  <p class="mt-3 text-xs text-neutral-500">Nombre de mots appris à réviser par jour.</p>
+  <p class="mt-3 text-xs text-neutral-500">Nombre de mots en cours à réviser par jour.</p>
 </section>
 {% endblock %}

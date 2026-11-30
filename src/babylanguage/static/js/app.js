@@ -86,7 +86,7 @@ document.addEventListener("click", async (event) => {
     // Optimistic update: the UI responds immediately.
     const action = item.dataset.action;
     applyWordState(row, {
-      status: ["unknown", "learning", "known"].includes(action) ? action : previous.status,
+      status: ["unknown", "to_learn", "known"].includes(action) ? action : previous.status,
       hidden: action === "hide" ? true : action === "show" ? false : previous.hidden,
     });
     try {
@@ -251,7 +251,8 @@ if (study && profileId) {
         : "Rien à réviser aujourd'hui.";
       return;
     }
-    $("card-kind").textContent = card.kind === "learning" ? "En cours" : "";
+    $("card-kind").textContent =
+      { to_learn: "À apprendre", learning: "En cours" }[card.word.status] ?? "";
     $("card-word").textContent = card.word.text;
     $("card-reading").textContent = card.word.reading || "";
     $("card-translation").textContent = card.word.translation || "—";

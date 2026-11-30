@@ -31,7 +31,7 @@ export function WordRow({ word, onMenu }: { word: Word; onMenu: (word: Word) => 
 
 const ACTIONS: { action: WordAction; label: string; dot?: string }[] = [
   { action: "unknown", label: "Inconnu", dot: "transparent" },
-  { action: "learning", label: "En apprentissage", dot: colors.yellow },
+  { action: "to_learn", label: "À apprendre", dot: colors.orange },
   { action: "known", label: "Appris", dot: colors.accent },
 ];
 
@@ -53,7 +53,7 @@ export function useWordMenu(profileId: number | undefined, onChange: (word: Word
     setWord(null);
     onChange({
       ...previous,
-      status: ["unknown", "learning", "known"].includes(action) ? (action as Word["status"]) : previous.status,
+      status: ["unknown", "to_learn", "known"].includes(action) ? (action as Word["status"]) : previous.status,
       hidden: action === "hide" ? true : action === "show" ? false : previous.hidden,
     });
     try {
