@@ -1,0 +1,35 @@
+# Production overrides (VPS). Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Needs a .env next to this file with POSTGRES_PASSWORD and BL_SECRET_KEY.
+#
+# HTTPS is terminated by the host's nginx (Let's Encrypt certificate), which forwards to
+# Kong on 127.0.0.1:8000 in plain HTTP. See docker/nginx/babylanguage.conf.
+services:
+  postgres:
+    ports: !reset []  # database not exposed outside the Docker network
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    restart: unless-stopped
+
+  app:
+    environment:
+      BL_DATABASE_URL: postgresql+asyncpg://babylanguage:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/babylanguage
+      BL_SECRET_KEY: ${BL_SECRET_KEY:?set BL_SECRET_KEY in .env}
+      BL_COOKIE_SECURE: "true"  # the site is served over HTTPS by nginx
+      BL_CORS_ORIGINS: "[]"
+    restart: unless-stopped
+
+  kong:
+    environment:
+      # Kong only ever receives traffic from the local nginx: trust its X-Forwarded-*
+      # headers so rate limiting applies per real client IP, not per nginx.
+      KONG_TRUSTED_IPS: 0.0.0.0/0,::/0
+      KONG_REAL_IP_HEADER: X-Forwarded-For
+      KONG_REAL_IP_RECURSIVE: "on"
+    ports: !override
+      - "127.0.0.1:8000:8000"  # reachable by the host's nginx only
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped

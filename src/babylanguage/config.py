@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     secret_key: str = "dev-secret-change-me"
     token_ttl_days: int = 30
     cookie_secure: bool = False
+    # Origins allowed to call the API from a browser (e.g. the Expo web preview,
+    # "http://localhost:8081"). Empty: no CORS. The native app does not need it.
+    cors_origins: list[str] = []
 
     # Uploaded videos: temporary file, deleted as soon as transcription is done.
     upload_dir: str = "/tmp/babylanguage-uploads"

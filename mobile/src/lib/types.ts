@@ -1,0 +1,76 @@
+// Shapes returned by the FastAPI JSON API (src/babylanguage/api/schemas.py).
+
+export type WordStatus = "unknown" | "seen" | "learning" | "known";
+export type WordAction = "unknown" | "learning" | "known" | "hide" | "show";
+
+export interface Word {
+  lemma_id: number;
+  text: string;
+  reading: string | null;
+  translation: string | null;
+  status: WordStatus;
+  hidden: boolean;
+  encounters: number;
+  rank: number | null;
+  in_source: number | null;
+}
+
+export interface Account {
+  id: number;
+  email: string;
+  display_name: string;
+  timezone: string;
+}
+
+export interface Language {
+  code: string;
+  name: string;
+  ideographic: boolean;
+}
+
+export interface Profile {
+  id: number;
+  source_lang: string;
+  target_lang: string;
+  daily_known: number;
+  daily_learning: number;
+}
+
+export type ExtractionStatus = "pending" | "processing" | "done" | "failed";
+
+export interface Extraction {
+  id: number;
+  source_type: "text" | "youtube" | "video";
+  title: string;
+  status: ExtractionStatus;
+  error: string | null;
+  word_count: number;
+  created_at: string;
+  file_name: string | null;
+  file_size: number | null;
+}
+
+export interface ExtractionDetail extends Extraction {
+  words: Word[];
+  segments: [string, number | null][] | null;
+}
+
+export interface StudyCard {
+  item_id: number;
+  word: Word;
+  kind: "known" | "learning";
+}
+
+export interface Study {
+  day: string;
+  done: number;
+  total: number;
+  card: StudyCard | null;
+}
+
+export interface Planning {
+  today: Study;
+  counts: Record<WordStatus, number>;
+  agenda: { day: string; due: number }[];
+  summary: { profiles: number; known: number; learning: number; encountered: number };
+}

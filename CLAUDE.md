@@ -25,6 +25,16 @@ docker compose up --build            # full stack, served through Kong on http:/
 docker compose exec app babylanguage seed && docker compose exec app babylanguage dictionary --source data/kaikki-en.jsonl.gz
 ```
 
+Production (VPS 15.235.198.251): the host's nginx terminates HTTPS (existing Let's Encrypt certificate) on 443 and forwards to Kong on `127.0.0.1:8000`. On the VPS, with a `.env` holding `POSTGRES_PASSWORD` and `BL_SECRET_KEY`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app babylanguage seed
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app babylanguage dictionary --source data/kaikki-en.jsonl.gz
+```
+
+`docker-compose.prod.yml`: Kong bound to `127.0.0.1:8000` only and trusting `X-Forwarded-For` (rate limiting per real client IP), Postgres not published, secure cookies, `restart: unless-stopped`, required secrets. `docker/nginx/babylanguage.conf` is a reference nginx site (upload size 500m, 300 s timeouts, forwarded headers) — the user runs their own nginx.
+
 `data/` (not versioned, excluded from the Docker build context, mounted read-only in `app`) holds the kaikki dump: `curl -L -o data/kaikki-en.jsonl.gz https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz` (~530 MB). Import takes ≈ 3 min.
 
 Configuration through environment variables prefixed with `BL_` (see `config.py`, `.env.example`). `tests/test_pipeline.py` is skipped when the `models` extra is not installed.
@@ -37,7 +47,7 @@ Configuration through environment variables prefixed with `BL_` (see `config.py`
 - **Extraction**: text, YouTube link (subtitles, otherwise free speech-to-text), any video. Increments encounters; result sorted by occurrences in the source then frequency in the language, same display as the vocabulary. Source not in the source language → error; passages in another language are ignored.
 - **Learning** (Anki style): every day `n` learned words that are due + `m` words being learned (profile settings), drawn uniformly. Buttons Encore (degree → 0 for a learned word, back to the end of today's stack), Difficile (+1), Correct (+"normal"). Degree = bounded positive integer.
 - **UI**: primary `#0a0a0a`, accent `#22c55e`, no gradients, at most one large text per page, no useless text; the goal is quality of life. Mobile: bottom bar with 5 icons (Planning, Extraire, Vocabulaire, Apprendre, Profil), active icon slightly larger with its title underneath. Desktop: home = user summary + profile summary on one line, agenda below.
-- **Imposed stack**: Python 3.13, FastAPI, PostgreSQL, Kong, docker compose, `pyproject.toml` + uv, website in plain HTML/JS + Tailwind v4 + Jinja2. Mobile: free choice (Android + iOS) — not started yet.
+- **Imposed stack**: Python 3.13, FastAPI, PostgreSQL, Kong, docker compose, `pyproject.toml` + uv, website in plain HTML/JS + Tailwind v4 + Jinja2. Mobile: Expo app in `mobile/`, **Android only for now** (user's decision: iOS postponed).
 - **No file storage for now** (MinIO dropped at the user's request; the open-source project is archived anyway). An uploaded video is written to a temporary file (`BL_UPLOAD_DIR`), transcribed then deleted; only its metadata (name, size, SHA-256) is kept so it never has to be uploaded again (`services/uploads.py`). Same principle for an already processed YouTube link.
 - Maximum interval between two reviews: **30 days**. Moving a word from "learning" to "learned": **manual** (user's decision).
 
@@ -58,6 +68,11 @@ Configuration through environment variables prefixed with `BL_` (see `config.py`
 - `services/dictionary.py`: **translations** of base forms through the English Wiktionary (kaikki.org, CC BY-SA). Each sense of an English word has a translation table: it is the pivot for the 72 pairs (chien ↔ 犬 via `dog`/"animal"). Senses are ranked by `weight` = Zipf of the English word + log2(number of languages in the table) + a bonus when the part of speech matches. Russian: stress marks and ё normalised for lookups, kept for display. Alternatives rejected after testing: WordNet/OMW (wrong main sense, no Russian), Argos (empty results/mistranslations on isolated words), Google via deep-translator (blocked), JMdict (English only).
 - `services/extraction.run_extraction` opens its own session: run directly for a text, as a `BackgroundTasks` task for YouTube/video (no dedicated task queue: at startup, video extractions left in progress are marked as failed and temporary files deleted). Stores the transcript (`source_text`), the compact annotated text (`segments` = `[[text, lemma_id|None], …]`), then translates new lemmas into the profile's target language.
 - `cli.py`: `seed` analyses the most frequent wordfreq forms (same segmenter as extraction) and sums their frequencies per lemma; with no target language, only general and source-language rules apply. `dictionary` imports Wiktionary (asyncpg COPY) then recomputes every translation.
+- `mobile/`: Expo SDK 58 + Expo Router app (TypeScript), same 5 tabs as the website, talks only to the JSON API with a Bearer token (`src/lib/api.ts`, session/active profile in `src/lib/session.tsx`: token in expo-secure-store, localStorage on web). Screens in `src/app/(tabs)/`, extraction result in `src/app/extraction/[id].tsx`. Read `mobile/AGENTS.md` (check versioned Expo docs before using an Expo API) and `mobile/README.md` (server URL, WSL2 networking, APK build).
+  - Commands (in `mobile/`): `npx expo start`, `npx tsc --noEmit`, `npx expo lint`, `npx expo-doctor`, APK: `npx eas-cli@latest build -p android --profile preview`.
+  - `EXPO_PUBLIC_API_URL` is inlined at build time: `.env` for dev, `env` of the profile in `eas.json` for EAS builds.
+  - Browser preview needs `BL_CORS_ORIGINS` on the server (empty = no CORS; the native app does not need it). After changing components, restart Metro with `--clear` if warnings look stale.
+  - EAS builds target `https://15.235.198.251` (`eas.json`); no cleartext HTTP in the APK. Dev with Expo Go uses `mobile/.env`.
 
 ### Data model (non-obvious points)
 

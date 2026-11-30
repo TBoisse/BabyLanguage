@@ -124,7 +124,15 @@ class AgendaDayOut(BaseModel):
     due: int
 
 
+class AccountSummaryOut(BaseModel):
+    profiles: int
+    known: int
+    learning: int
+    encountered: int
+
+
 class PlanningOut(BaseModel):
     today: StudyOut
     counts: dict[WordStatus, int]
     agenda: list[AgendaDayOut]
+    summary: AccountSummaryOut  # account-wide figures (home screen of the mobile app)

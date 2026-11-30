@@ -3,12 +3,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from babylanguage.api import router as api_router
+from babylanguage.config import get_settings
 from babylanguage.db import SessionLocal
 from babylanguage.languages import LANGUAGES
 from babylanguage.models import Extraction, ExtractionStatus, Language, SourceType
@@ -68,6 +70,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="BabyLanguage", lifespan=lifespan)
+if origins := get_settings().cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 app.include_router(api_router)
 app.include_router(web_router)

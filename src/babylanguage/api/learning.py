@@ -57,4 +57,5 @@ async def get_planning(
         "today": await study_state(db, profile, today),
         "counts": await planning.status_counts(db, profile),
         "agenda": await planning.agenda(db, profile, today, days),
+        "summary": await planning.account_summary(db, account.id),
     }

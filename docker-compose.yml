@@ -20,6 +20,8 @@ services:
       BL_DATABASE_URL: postgresql+asyncpg://babylanguage:${POSTGRES_PASSWORD:-babylanguage}@postgres:5432/babylanguage
       BL_SECRET_KEY: ${BL_SECRET_KEY:-dev-secret-change-me}
       BL_WHISPER_MODEL: ${BL_WHISPER_MODEL:-small}
+      # Browser origins allowed to call the API (Expo web preview), JSON list. Empty = no CORS.
+      BL_CORS_ORIGINS: ${BL_CORS_ORIGINS:-[]}
     volumes:
       - whisper-cache:/root/.cache/huggingface
       - uploads:/tmp/babylanguage-uploads
