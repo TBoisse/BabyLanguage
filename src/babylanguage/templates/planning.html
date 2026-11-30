@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Planning · BabyLanguage{% endblock %}
+{% block content %}
+{% set src = LANGUAGES[profile.source_lang] %}
+{% set tgt = LANGUAGES[profile.target_lang] %}
+<section class="grid gap-3 md:grid-cols-2">
+  <div class="card flex items-center gap-4">
+    <div class="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent/15 font-semibold text-accent">{{ account.display_name[:1] | upper }}</div>
+    <div class="min-w-0 flex-1">
+      <p class="truncate font-medium">{{ account.display_name }}</p>
+      <p class="text-sm text-neutral-400">{{ summary.profiles }} profil{{ "s" if summary.profiles > 1 }} · {{ summary.known }} appris · {{ summary.encountered }} rencontrés</p>
+    </div>
+  </div>
+  <div class="card flex items-center gap-4">
+    <div class="min-w-0 flex-1">
+      <p class="font-medium">{{ src.name }} <span class="text-neutral-500">→ {{ tgt.name }}</span></p>
+      <p class="mt-1 flex flex-wrap gap-x-3 text-sm text-neutral-400">
+        <span><span class="mr-1 inline-block size-2 rounded-full bg-red-500"></span>{{ counts["seen"] }}</span>
+        <span><span class="mr-1 inline-block size-2 rounded-full bg-yellow-400"></span>{{ counts["learning"] }}</span>
+        <span><span class="mr-1 inline-block size-2 rounded-full bg-accent"></span>{{ counts["known"] }}</span>
+      </p>
+    </div>
+    {% if study.total and study.done < study.total %}
+    <a href="/learn" class="btn-accent shrink-0">{{ study.total - study.done }} à réviser</a>
+    {% elif study.total %}
+    <span class="shrink-0 text-sm text-accent">Terminé ✓</span>
+    {% endif %}
+  </div>
+</section>
+
+<section class="mt-6">
+  <div class="grid grid-cols-7 gap-1.5 text-center text-xs text-neutral-500">
+    {% for d in ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"] %}<div class="pb-1">{{ d }}</div>{% endfor %}
+    {% for _ in range(agenda[0].day.weekday()) %}<div></div>{% endfor %}
+    {% for day in agenda %}
+    {% set is_today = day.day == today %}
+    <div class="flex aspect-square flex-col items-center justify-center rounded-lg border md:aspect-auto md:h-20 {{ 'border-accent' if is_today else 'border-line' }} {{ 'bg-surface' if day.due else '' }}">
+      <span class="{{ 'text-accent' if is_today else 'text-neutral-500' }}">{{ day.day.day }}{% if day.day.day == 1 or loop.first %} {{ ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."][day.day.month - 1] }}{% endif %}</span>
+      {% if day.due %}<span class="mt-0.5 text-sm font-semibold text-neutral-100 md:text-base">{{ day.due }}</span>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="mt-3 text-xs text-neutral-500">Nombre de mots appris à réviser par jour.</p>
+</section>
+{% endblock %}

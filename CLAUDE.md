@@ -1,0 +1,84 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+BabyLanguage: a language vocabulary learning app. The user writes in French; reply in French. **Code comments, docstrings and documentation are written in English**; the UI and every user-facing message (errors included) stay in French.
+
+## Commands
+
+```bash
+uv sync --all-extras                 # dependencies + spaCy models (`models` extra) + STT (`stt` extra)
+npm install && npm run css           # Tailwind v4 build -> src/babylanguage/static/css/app.css (not versioned)
+npm run css:watch                    # while working on templates
+
+docker compose up -d postgres        # database for local development
+uv run alembic upgrade head
+uv run babylanguage seed             # lemmas + frequencies for the 9 languages (~5 min); --languages fr,ja --top 30000
+uv run babylanguage dictionary --source data/kaikki-en.jsonl.gz   # translations (without --source: streamed from kaikki.org)
+uv run fastapi dev src/babylanguage/main.py
+
+uv run pytest                        # tests; a single one: uv run pytest tests/test_srs.py::test_next_due
+uv run ruff check src tests && uv run ruff format src tests
+uv run alembic revision --autogenerate -m "..."   # after changing models.py (review the generated file)
+
+docker compose up --build            # full stack, served through Kong on http://localhost:8000
+docker compose exec app babylanguage seed && docker compose exec app babylanguage dictionary --source data/kaikki-en.jsonl.gz
+```
+
+`data/` (not versioned, excluded from the Docker build context, mounted read-only in `app`) holds the kaikki dump: `curl -L -o data/kaikki-en.jsonl.gz https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz` (~530 MB). Import takes ≈ 3 min.
+
+Configuration through environment variables prefixed with `BL_` (see `config.py`, `.env.example`). `tests/test_pipeline.py` is skipped when the `models` extra is not installed.
+
+## Product specification (provided by the user)
+
+- An **account** has several **profiles**; profile = source language (being learned) + target language (translations). Languages: fr, en, es, it, el, ru, ja, pt, nb (registry: `languages.py`, synced into the `languages` table at startup).
+- Only **base forms** count (no conjugation/grammar), and only **nouns, adjectives, verbs, adverbs**.
+- **Vocabulary** (main feature): words of the source language sorted by frequency in the language. Row = frequency rank, word (+ small reading underneath for ideographic languages), translation, number of encounters **per account**, "⋯" menu (unknown / learning / learned / hide). Background: none = unknown, red = seen, yellow = learning, green = learned, transparent grey = hidden.
+- **Extraction**: text, YouTube link (subtitles, otherwise free speech-to-text), any video. Increments encounters; result sorted by occurrences in the source then frequency in the language, same display as the vocabulary. Source not in the source language → error; passages in another language are ignored.
+- **Learning** (Anki style): every day `n` learned words that are due + `m` words being learned (profile settings), drawn uniformly. Buttons Encore (degree → 0 for a learned word, back to the end of today's stack), Difficile (+1), Correct (+"normal"). Degree = bounded positive integer.
+- **UI**: primary `#0a0a0a`, accent `#22c55e`, no gradients, at most one large text per page, no useless text; the goal is quality of life. Mobile: bottom bar with 5 icons (Planning, Extraire, Vocabulaire, Apprendre, Profil), active icon slightly larger with its title underneath. Desktop: home = user summary + profile summary on one line, agenda below.
+- **Imposed stack**: Python 3.13, FastAPI, PostgreSQL, Kong, docker compose, `pyproject.toml` + uv, website in plain HTML/JS + Tailwind v4 + Jinja2. Mobile: free choice (Android + iOS) — not started yet.
+- **No file storage for now** (MinIO dropped at the user's request; the open-source project is archived anyway). An uploaded video is written to a temporary file (`BL_UPLOAD_DIR`), transcribed then deleted; only its metadata (name, size, SHA-256) is kept so it never has to be uploaded again (`services/uploads.py`). Same principle for an already processed YouTube link.
+- Maximum interval between two reviews: **30 days**. Moving a word from "learning" to "learned": **manual** (user's decision).
+
+## Architecture
+
+`src/babylanguage/`:
+- `api/`: JSON API under `/api`, used by the website's JS and meant for the mobile app. JWT auth: `Bearer` header (mobile) **or** `access_token` cookie (web) — `security.py`.
+- `web/routes.py`: Jinja2 pages. Pages are rendered server-side; interactions ("⋯" menu, learning session, extraction polling, infinite scroll) go through the API from `static/js/app.js`. The website's current profile lives in the `profile_id` cookie (switching profile stays on the Profile tab). Web routes reuse the functions of the `api/` modules (e.g. `create_text_extraction`) rather than duplicating logic.
+- `services/`: async business logic (SQLAlchemy 2 async + asyncpg). `vocabulary._rows_query` is the query shared by the main list and the extraction results.
+- `nlp/`: synchronous pipeline (called through `asyncio.to_thread`):
+  1. `detection.language_spans` (lingua): splits the text into spans inside / outside the source language; majority language (by characters) ≠ source → `WrongLanguageError`. Aliases for common confusions (ja←Chinese, nb←Danish/Nynorsk).
+  2. `pipeline.analyze`: text → **segments** whose concatenation gives back exactly the text; a segment = lexical unit (possibly several tokens) with its base form, or neutral text. Used both for counting and for the coloured annotated text.
+     - Japanese: `japanese.py` = port of the user's kuromoji extension (`editText`: verb/auxiliary streaks 飲んでいる→飲む, サ変+する, adjective+auxiliary, attached prefixes, parentheses ignored except 「」) on **MeCab + IPADIC** (fugashi), which yields exactly kuromoji's fields. Reading = IPADIC reading of the lemma, in hiragana.
+     - Other languages: spaCy `*_core_*_md` (the `sm` models lemmatise much worse); AUX tokens right before a VERB form one unit ("a mangé" → manger).
+     - Frequency = Zipf from `wordfreq.get_frequency_dict` (not `zipf_frequency`, which needs MeCab-unidic for Japanese).
+  3. `rules.py`: rules applied to units, in layers **general → source language → target language → pair**, registered with `@rule(source=…, target=…)`. Specific rules go in `rules_by_language.py`; the user will provide them over time.
+  4. `media.py`: YouTube subtitles (`youtube-transcript-api`), otherwise yt-dlp + faster-whisper (the language is not forced on Whisper: lingua validates it afterwards).
+- `services/dictionary.py`: **translations** of base forms through the English Wiktionary (kaikki.org, CC BY-SA). Each sense of an English word has a translation table: it is the pivot for the 72 pairs (chien ↔ 犬 via `dog`/"animal"). Senses are ranked by `weight` = Zipf of the English word + log2(number of languages in the table) + a bonus when the part of speech matches. Russian: stress marks and ё normalised for lookups, kept for display. Alternatives rejected after testing: WordNet/OMW (wrong main sense, no Russian), Argos (empty results/mistranslations on isolated words), Google via deep-translator (blocked), JMdict (English only).
+- `services/extraction.run_extraction` opens its own session: run directly for a text, as a `BackgroundTasks` task for YouTube/video (no dedicated task queue: at startup, video extractions left in progress are marked as failed and temporary files deleted). Stores the transcript (`source_text`), the compact annotated text (`segments` = `[[text, lemma_id|None], …]`), then translates new lemmas into the profile's target language.
+- `cli.py`: `seed` analyses the most frequent wordfreq forms (same segmenter as extraction) and sums their frequencies per lemma; with no target language, only general and source-language rules apply. `dictionary` imports Wiktionary (asyncpg COPY) then recomputes every translation.
+
+### Data model (non-obvious points)
+
+- `lemmas`: unique per (language, text); `pos` = first part of speech seen; sorted by `zipf`.
+- Rank shown to the left of each word (vocabulary and extraction): `row_number()` over `zipf` computed on the whole language **before** filters (`vocabulary._ranks`), so it stays stable while searching/filtering; no rank when `zipf = 0` (word missing from the frequency lists).
+- Encounters at account level (`account_lemmas`), state per profile (`profile_words`). No `profile_words` row = unknown. An extraction moves `unknown` → `seen` (even a word manually set back to unknown).
+- `hidden` is independent from the status; the front end computes `data-state` (hidden wins) for the colour.
+- `study_sessions`/`study_items`: today's stack is drawn once (first opening of the day, in the account's time zone) then frozen; changing n/m only applies from the next day.
+- The degree only applies to **learned** words; for a word being learned, Difficile/Correct just remove it from today's stack.
+
+### Known pitfalls
+
+- Kong: routes use `preserve_host: true` and static URLs are relative (`url_for(...).path`); otherwise the app generates links to `http://app:8000`.
+- `av` pinned `<19` in the `stt` extra: faster-whisper 1.2.1 calls `av.open(metadata_errors=…)`, removed in PyAV 19.
+- wordfreq writes Greek without final sigma (`τουσ`): `pipeline.from_wordfreq` / `wordfreq_key` do the conversion.
+- JS tabs (`[data-tab]`/`[data-panel]`): the `flex` class is only added to panels marked `data-flex` (the annotated text must stay in normal flow).
+- Dictionary: translations and senses tagged vulgar/offensive are excluded; kana readings (`alt`) are not indexed (homophones).
+
+## Provisional decisions / open points
+
+- `srs.py`: interval = 2.5^(degree−1) days (1, 1, 3, 6, 16, then 30 = cap), `MAX_DEGREE = 10`, Correct = +2. The whole formula lives in this file; the user will specify how the degree is used.
+- `lemmas.pos` = part of speech of the first occurrence: it can push the wrong sense first when translating ("study" first seen as a noun -> "étude" rather than "étudier").
+- The original extension's settings (skip katakana/adverbs/numbers, particle colouring) are not exposed yet.
+- Imperfect lemmatisation depending on the language (e.g. ru `больший`, nb `hunde`, el forms not lemmatised): to be fixed with per-language rules.

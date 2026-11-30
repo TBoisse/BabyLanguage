@@ -1,0 +1,69 @@
+{% from "macros.html" import icon %}
+{% set nav_items = [
+  ("planning", "/", "Planning"),
+  ("extract", "/extract", "Extraire"),
+  ("vocabulary", "/vocabulary", "Vocabulaire"),
+  ("learn", "/learn", "Apprendre"),
+  ("profile", "/profile", "Profil"),
+] %}
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0a">
+  <title>{% block title %}BabyLanguage{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='css/app.css').path }}">
+</head>
+<body class="min-h-dvh" {% if profile %}data-profile="{{ profile.id }}"{% endif %}>
+  {% if nav %}
+  <header class="sticky top-0 z-20 hidden border-b border-line bg-primary/95 backdrop-blur md:block">
+    <nav class="mx-auto flex max-w-6xl items-center gap-1 px-6 py-2">
+      {% for key, href, label in nav_items %}
+      <a href="{{ href }}" class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm {{ 'bg-surface text-accent' if nav == key else 'text-neutral-400 hover:text-neutral-100' }}">
+        {{ icon(key, "size-5") }}<span>{{ label }}</span>
+      </a>
+      {% endfor %}
+      {% if profile %}
+      <a href="/profile" class="ml-auto rounded-lg border border-line px-3 py-1.5 text-xs uppercase tracking-wide text-neutral-400 hover:text-neutral-100">{{ profile.source_lang }} → {{ profile.target_lang }}</a>
+      {% endif %}
+    </nav>
+  </header>
+  {% endif %}
+
+  <main class="mx-auto max-w-6xl px-4 pt-4 {{ 'pb-28 md:pb-10' if nav else 'pb-10' }} md:px-6 md:pt-6">
+    {% block content %}{% endblock %}
+  </main>
+
+  {% if nav %}
+  <nav class="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-primary/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+    <ul class="grid h-16 grid-cols-5">
+      {% for key, href, label in nav_items %}
+      <li>
+        <a href="{{ href }}" class="flex h-full flex-col items-center justify-center gap-0.5 {{ 'text-accent' if nav == key else 'text-neutral-500' }}" {% if nav == key %}aria-current="page"{% endif %} aria-label="{{ label }}">
+          {{ icon(key, "size-7" if nav == key else "size-6") }}
+          {% if nav == key %}<span class="text-[11px] font-medium">{{ label }}</span>{% endif %}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </nav>
+  {% endif %}
+
+  <div id="word-menu" class="fixed z-30 hidden w-56 overflow-hidden rounded-lg border border-line bg-surface py-1 text-sm shadow-xl" role="menu">
+    <div id="word-menu-info" class="border-b border-line px-3 pb-2 pt-1.5">
+      <p><span id="word-menu-lemma" class="font-medium"></span> <span id="word-menu-reading" class="text-xs text-neutral-400"></span></p>
+      <p id="word-menu-translation" class="text-neutral-400"></p>
+    </div>
+    <button type="button" data-action="unknown" class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/5"><span class="size-2.5 rounded-full border border-neutral-500"></span>Inconnu</button>
+    <button type="button" data-action="learning" class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/5"><span class="size-2.5 rounded-full bg-yellow-400"></span>En apprentissage</button>
+    <button type="button" data-action="known" class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/5"><span class="size-2.5 rounded-full bg-accent"></span>Appris</button>
+    <button type="button" data-action="hide" class="flex w-full items-center gap-2 border-t border-line px-3 py-2 text-left text-neutral-400 hover:bg-white/5">Masquer</button>
+    <button type="button" data-action="show" class="flex w-full items-center gap-2 border-t border-line px-3 py-2 text-left text-neutral-400 hover:bg-white/5">Afficher</button>
+  </div>
+  <div id="toast" class="fixed inset-x-0 bottom-20 z-40 mx-auto hidden w-fit rounded-lg bg-neutral-100 px-4 py-2 text-sm text-primary md:bottom-6"></div>
+
+  <script src="{{ url_for('static', path='js/app.js').path }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

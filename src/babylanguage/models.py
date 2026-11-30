@@ -1,0 +1,274 @@
+from datetime import date, datetime
+from enum import StrEnum
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from babylanguage import srs
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _enum(cls: type[StrEnum], name: str) -> Enum:
+    return Enum(cls, name=name, values_callable=lambda e: [m.value for m in e])
+
+
+class WordStatus(StrEnum):
+    UNKNOWN = "unknown"  # no colour
+    SEEN = "seen"  # red: already encountered, not being learned
+    LEARNING = "learning"  # yellow
+    KNOWN = "known"  # green
+
+
+class SourceType(StrEnum):
+    TEXT = "text"
+    YOUTUBE = "youtube"
+    VIDEO = "video"
+
+
+class ExtractionStatus(StrEnum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class StudyKind(StrEnum):
+    KNOWN = "known"
+    LEARNING = "learning"
+
+
+class Language(Base):
+    __tablename__ = "languages"
+
+    code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    ideographic: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    display_name: Mapped[str] = mapped_column(String(80))
+    timezone: Mapped[str] = mapped_column(String(64), default="Europe/Paris")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Profile(Base):
+    """A profile = a source language (being learned) + a target language (translations)."""
+
+    __tablename__ = "profiles"
+    __table_args__ = (
+        UniqueConstraint("account_id", "source_lang", "target_lang"),
+        CheckConstraint("source_lang <> target_lang", name="profile_distinct_languages"),
+        CheckConstraint("daily_known >= 0 AND daily_learning >= 0", name="profile_daily_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    source_lang: Mapped[str] = mapped_column(ForeignKey("languages.code"))
+    target_lang: Mapped[str] = mapped_column(ForeignKey("languages.code"))
+    daily_known: Mapped[int] = mapped_column(Integer, default=20)  # n
+    daily_learning: Mapped[int] = mapped_column(Integer, default=10)  # m
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Lemma(Base):
+    """Base form of a word in a language. One row per (language, text): the stored part of
+    speech is the first one encountered."""
+
+    __tablename__ = "lemmas"
+    __table_args__ = (
+        UniqueConstraint("language_code", "text"),
+        Index("ix_lemmas_language_zipf", "language_code", "zipf"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    language_code: Mapped[str] = mapped_column(ForeignKey("languages.code"))
+    text: Mapped[str] = mapped_column(String(128))
+    pos: Mapped[str] = mapped_column(String(8))
+    reading: Mapped[str | None] = mapped_column(String(128))  # ideographic languages
+    zipf: Mapped[float] = mapped_column(Float, default=0.0)  # frequency in the language (sort key)
+
+
+class Translation(Base):
+    __tablename__ = "translations"
+    __table_args__ = (UniqueConstraint("lemma_id", "target_lang"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    lemma_id: Mapped[int] = mapped_column(ForeignKey("lemmas.id", ondelete="CASCADE"))
+    target_lang: Mapped[str] = mapped_column(ForeignKey("languages.code"))
+    text: Mapped[str] = mapped_column(String(255))
+
+
+class AccountLemma(Base):
+    """How many times a word was encountered, at account level (shared across profiles)."""
+
+    __tablename__ = "account_lemmas"
+
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    lemma_id: Mapped[int] = mapped_column(
+        ForeignKey("lemmas.id", ondelete="CASCADE"), primary_key=True
+    )
+    encounter_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ProfileWord(Base):
+    """State of a word for a profile. No row = unknown."""
+
+    __tablename__ = "profile_words"
+    __table_args__ = (
+        CheckConstraint(f"degree BETWEEN 0 AND {srs.MAX_DEGREE}", name="profile_word_degree_range"),
+        Index("ix_profile_words_due", "profile_id", "status", "due_on"),
+    )
+
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True
+    )
+    lemma_id: Mapped[int] = mapped_column(
+        ForeignKey("lemmas.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[WordStatus] = mapped_column(
+        _enum(WordStatus, "word_status"), default=WordStatus.SEEN
+    )
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False)
+    degree: Mapped[int] = mapped_column(Integer, default=0)  # learning degree (known words)
+    due_on: Mapped[date | None] = mapped_column(Date)  # next review (known words)
+    last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Extraction(Base):
+    __tablename__ = "extractions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    source_type: Mapped[SourceType] = mapped_column(_enum(SourceType, "source_type"))
+    title: Mapped[str] = mapped_column(String(255))  # text excerpt, URL or file name
+    source_text: Mapped[str | None] = mapped_column(Text)  # provided text or transcript
+    # Annotated text: [[text, lemma_id | None], …] (None = not a vocabulary word).
+    segments: Mapped[list | None] = mapped_column(JSONB)
+    source_url: Mapped[str | None] = mapped_column(String(2048))  # YouTube (case 2)
+    # Uploaded video (case 3): the file is not kept, only its metadata, which lets us
+    # recognise an already processed video without uploading it again.
+    file_name: Mapped[str | None] = mapped_column(String(255))
+    file_size: Mapped[int | None] = mapped_column(BigInteger)
+    file_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
+    temp_path: Mapped[str | None] = mapped_column(String(512))  # video waiting to be transcribed
+    status: Mapped[ExtractionStatus] = mapped_column(
+        _enum(ExtractionStatus, "extraction_status"), default=ExtractionStatus.PENDING
+    )
+    error: Mapped[str | None] = mapped_column(Text)
+    word_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ExtractionWord(Base):
+    __tablename__ = "extraction_words"
+
+    extraction_id: Mapped[int] = mapped_column(
+        ForeignKey("extractions.id", ondelete="CASCADE"), primary_key=True
+    )
+    lemma_id: Mapped[int] = mapped_column(
+        ForeignKey("lemmas.id", ondelete="CASCADE"), primary_key=True
+    )
+    count: Mapped[int] = mapped_column(Integer)
+
+
+class StudySession(Base):
+    """Today's review stack: frozen the first time it is opened during the day."""
+
+    __tablename__ = "study_sessions"
+    __table_args__ = (UniqueConstraint("profile_id", "day"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
+    day: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StudyItem(Base):
+    __tablename__ = "study_items"
+    __table_args__ = (Index("ix_study_items_session_order", "session_id", "done", "position"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("study_sessions.id", ondelete="CASCADE"))
+    lemma_id: Mapped[int] = mapped_column(ForeignKey("lemmas.id", ondelete="CASCADE"))
+    kind: Mapped[StudyKind] = mapped_column(_enum(StudyKind, "study_kind"))
+    position: Mapped[int] = mapped_column(Integer)
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ReviewLog(Base):
+    __tablename__ = "review_logs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    lemma_id: Mapped[int] = mapped_column(ForeignKey("lemmas.id", ondelete="CASCADE"))
+    rating: Mapped[srs.Rating] = mapped_column(_enum(srs.Rating, "review_rating"))
+    degree_before: Mapped[int] = mapped_column(Integer)
+    degree_after: Mapped[int] = mapped_column(Integer)
+    reviewed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class DictionarySense(Base):
+    """One sense of an English Wiktionary word, with its translation table (kaikki.org).
+    Used as a pivot: two words from different languages translating the same sense are
+    translations of each other."""
+
+    __tablename__ = "dictionary_senses"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    en_word: Mapped[str] = mapped_column(String(128))
+    pos: Mapped[str] = mapped_column(String(16))  # noun, verb, adj, adv…
+    gloss: Mapped[str] = mapped_column(String(512))
+    # Sense popularity: frequency of the English word + number of languages in the table.
+    weight: Mapped[float] = mapped_column(Float)
+
+
+class DictionaryTerm(Base):
+    __tablename__ = "dictionary_terms"
+    __table_args__ = (Index("ix_dictionary_terms_lookup", "lang", "term"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    sense_id: Mapped[int] = mapped_column(
+        ForeignKey("dictionary_senses.id", ondelete="CASCADE"), index=True
+    )
+    lang: Mapped[str] = mapped_column(String(8))
+    term: Mapped[str] = mapped_column(String(128))  # normalised form used for lookups
+    display: Mapped[str] = mapped_column(String(128))  # displayed form (stress marks…)
+    position: Mapped[int] = mapped_column(Integer)

@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: babylanguage
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-babylanguage}
+      POSTGRES_DB: babylanguage
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U babylanguage"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    environment:
+      BL_DATABASE_URL: postgresql+asyncpg://babylanguage:${POSTGRES_PASSWORD:-babylanguage}@postgres:5432/babylanguage
+      BL_SECRET_KEY: ${BL_SECRET_KEY:-dev-secret-change-me}
+      BL_WHISPER_MODEL: ${BL_WHISPER_MODEL:-small}
+    volumes:
+      - whisper-cache:/root/.cache/huggingface
+      - uploads:/tmp/babylanguage-uploads
+      - ./data:/app/data:ro  # kaikki dump for `babylanguage dictionary --source data/…`
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  kong:
+    image: kong:3.9
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: "off"
+      KONG_NGINX_PROXY_CLIENT_MAX_BODY_SIZE: 500m
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+    volumes:
+      - ./docker/kong/kong.yml:/kong/kong.yml:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      - app
+
+volumes:
+  postgres-data:
+  whisper-cache:
+  uploads:

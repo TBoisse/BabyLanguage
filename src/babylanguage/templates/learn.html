@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Apprendre · BabyLanguage{% endblock %}
+{% block content %}
+<div id="study" class="mx-auto flex min-h-[calc(100dvh-9rem)] max-w-xl flex-col md:min-h-[70dvh]">
+  <div class="h-1 overflow-hidden rounded-full bg-line"><div id="study-progress" class="h-full bg-accent transition-all" style="width:0"></div></div>
+  <p id="study-count" class="mt-2 text-right text-xs tabular-nums text-neutral-500"></p>
+
+  <button type="button" id="study-card" class="hidden flex-1 flex-col items-center justify-center gap-2 py-10 text-center">
+    <span id="card-kind" class="text-xs uppercase tracking-wide text-neutral-500"></span>
+    <span id="card-word" class="text-5xl font-semibold md:text-6xl"></span>
+    <span id="card-reading" class="text-lg text-neutral-400"></span>
+    <span id="card-translation" class="invisible mt-6 text-xl text-accent"></span>
+  </button>
+
+  <div id="study-empty" class="hidden flex-1 flex-col items-center justify-center gap-4 text-center text-neutral-400">
+    <p id="study-empty-text"></p>
+    <a href="/vocabulary" class="btn-ghost">Vocabulaire</a>
+  </div>
+
+  <div id="study-actions" class="hidden pb-2">
+    <button type="button" id="reveal" class="btn-ghost w-full py-3">Afficher <kbd class="ml-2 text-xs text-neutral-500">espace</kbd></button>
+    <div id="ratings" class="hidden grid-cols-3 gap-2">
+      <button type="button" data-rating="again" class="btn border border-red-500/40 py-3 text-red-400 hover:bg-red-500/10">Encore <kbd class="hidden text-xs opacity-60 md:inline">1</kbd></button>
+      <button type="button" data-rating="hard" class="btn border border-yellow-400/40 py-3 text-yellow-300 hover:bg-yellow-400/10">Difficile <kbd class="hidden text-xs opacity-60 md:inline">2</kbd></button>
+      <button type="button" data-rating="good" class="btn-accent py-3">Correct <kbd class="hidden text-xs opacity-60 md:inline">3</kbd></button>
+    </div>
+  </div>
+</div>
+{% endblock %}

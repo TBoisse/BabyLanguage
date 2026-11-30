@@ -1,0 +1,197 @@
+"""Text -> annotated segments -> counted base forms.
+
+`analyze` splits a text into segments that, joined back together, give exactly the original
+text: each segment is either a vocabulary word (with its base form) or neutral text
+(punctuation, particles, passages in another language…). Words made of several tokens form
+a single segment ("a mangé" -> manger, 飲んでいる -> 飲む).
+
+Synchronous and expensive functions: call them through `asyncio.to_thread` from async code.
+"""
+
+import math
+import re
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from functools import cache
+
+import spacy
+from spacy.language import Language as SpacyLanguage
+from wordfreq import get_frequency_dict
+
+from babylanguage.languages import get_language
+from babylanguage.nlp import japanese
+from babylanguage.nlp.detection import language_spans
+from babylanguage.nlp.rules import RuleContext, Word, apply_rules
+
+_CHUNK_CHARS = 4000
+_SENTENCE_END = re.compile(r"(?<=[.!?。！？\n])")
+
+
+@dataclass(frozen=True, slots=True)
+class Unit:
+    """Raw lexical unit, before rules are applied."""
+
+    text: str
+    lemma: str | None
+    pos: str
+
+
+@dataclass(frozen=True, slots=True)
+class Segment:
+    text: str
+    lemma: str | None = None  # None: not a vocabulary word
+    pos: str | None = None
+    reading: str | None = None
+
+
+@dataclass
+class ExtractionResult:
+    segments: list[Segment] = field(default_factory=list)
+    counts: Counter[str] = field(default_factory=Counter)  # lemma -> occurrences in the source
+    words: dict[str, Word] = field(default_factory=dict)  # lemma -> first Word encountered
+
+
+@cache
+def get_nlp(code: str) -> SpacyLanguage:
+    model = get_language(code).spacy_model
+    if model is None:
+        raise ValueError(f"Pas de modèle spaCy pour {code}")
+    return spacy.load(model, exclude=["ner", "parser"])
+
+
+@cache
+def _frequencies(code: str) -> dict[str, float]:
+    return get_frequency_dict(code)
+
+
+_FINAL_SIGMA = re.compile(r"ς")
+_MEDIAL_SIGMA_AT_END = re.compile(r"σ\b")
+
+
+def wordfreq_key(word: str, code: str) -> str:
+    """wordfreq writes Greek without final sigma ("τουσ"): matching lookup key."""
+    return _FINAL_SIGMA.sub("σ", word) if code == "el" else word
+
+
+def from_wordfreq(form: str, code: str) -> str:
+    """wordfreq form -> actual spelling (final sigma in Greek)."""
+    return _MEDIAL_SIGMA_AT_END.sub("ς", form) if code == "el" else form
+
+
+def zipf(lemma: str, code: str) -> float:
+    """Frequency of the word in the language (Zipf scale, 0 when unknown)."""
+    freq = _frequencies(code).get(wordfreq_key(lemma, code), 0.0)
+    return round(math.log10(freq) + 9, 3) if freq > 0 else 0.0
+
+
+def lemma_reading(lemma: str, code: str) -> str | None:
+    return japanese.reading(lemma) if code == "ja" else None
+
+
+def _chunks(text: str) -> Iterator[str]:
+    """Reasonably sized chunks for spaCy, without losing a single character."""
+    buffer = ""
+    for piece in _SENTENCE_END.split(text):
+        while len(piece) > _CHUNK_CHARS:
+            if buffer:
+                yield buffer
+                buffer = ""
+            yield piece[:_CHUNK_CHARS]
+            piece = piece[_CHUNK_CHARS:]
+        if len(buffer) + len(piece) > _CHUNK_CHARS and buffer:
+            yield buffer
+            buffer = ""
+        buffer += piece
+    if buffer:
+        yield buffer
+
+
+def _spacy_units(text: str, code: str) -> Iterator[Unit]:
+    """Same idea as for Japanese: auxiliaries right before a verb form a single unit with
+    the verb ("a mangé", "has been eating", "έχω φάει")."""
+    for doc in get_nlp(code).pipe(_chunks(text), batch_size=16):
+        tokens = list(doc)
+        i = 0
+        while i < len(tokens):
+            token = tokens[i]
+            if token.is_space:
+                yield Unit(token.text_with_ws, None, "SPACE")
+                i += 1
+                continue
+            end = i
+            if token.pos_ == "AUX":
+                j = i
+                while j + 1 < len(tokens) and tokens[j].pos_ == "AUX":
+                    j += 1
+                if tokens[j].pos_ == "VERB" and j > i:
+                    end = j
+            head = tokens[end]
+            text_ = "".join(t.text_with_ws for t in tokens[i:end]) + head.text
+            if token.is_punct or head.is_punct:
+                yield Unit(text_, None, "PUNCT")
+            else:
+                yield Unit(text_, head.lemma_ or head.text, head.pos_)
+            if head.whitespace_:
+                yield Unit(head.whitespace_, None, "SPACE")
+            i = end + 1
+
+
+def units(text: str, code: str) -> Iterator[Unit]:
+    if code == "ja":
+        for u in japanese.units(text):
+            yield Unit(u.text, u.lemma, u.pos)
+    else:
+        yield from _spacy_units(text, code)
+
+
+def analyze(text: str, source: str, target: str) -> ExtractionResult:
+    """Raises WrongLanguageError when the text is not mostly in the source language.
+    Passages in another language become neutral segments."""
+    ctx = RuleContext(source, target)
+    result = ExtractionResult()
+    prev: Unit | None = None
+    for start, end, in_source in language_spans(text, source):
+        part = text[start:end]
+        if not in_source:
+            result.segments.append(Segment(part))
+            continue
+        for unit in units(part, source):
+            if unit.lemma is None:
+                result.segments.append(Segment(unit.text, pos=unit.pos))
+                continue
+            word = apply_rules(
+                Word(
+                    text=unit.text,
+                    lemma=unit.lemma,
+                    pos=unit.pos,
+                    prev_lemma=prev.lemma if prev else None,
+                    prev_pos=prev.pos if prev else None,
+                ),
+                ctx,
+            )
+            prev = unit
+            if word is None:
+                result.segments.append(Segment(unit.text, pos=unit.pos))
+                continue
+            if word.lemma not in result.words:
+                word = word.with_(reading=word.reading or lemma_reading(word.lemma, source))
+                result.words[word.lemma] = word
+            result.counts[word.lemma] += 1
+            result.segments.append(
+                Segment(unit.text, word.lemma, word.pos, result.words[word.lemma].reading)
+            )
+    return result
+
+
+def extract_words(text: str, source: str, target: str) -> ExtractionResult:
+    return analyze(text, source, target)
+
+
+def analyze_form(form: str, code: str, ctx: RuleContext) -> Word | None:
+    """Analysis of an isolated form (frequency seed): a single word is expected."""
+    found = [u for u in units(form, code) if u.pos not in ("SPACE", "PUNCT")]
+    if len(found) != 1 or found[0].lemma is None:
+        return None
+    unit = found[0]
+    return apply_rules(Word(text=form, lemma=unit.lemma, pos=unit.pos), ctx)

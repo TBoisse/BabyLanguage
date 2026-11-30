@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@source "../src/babylanguage/templates";
+@source "../src/babylanguage/static/js";
+
+@theme {
+  --color-primary: #0a0a0a;
+  --color-accent: #22c55e;
+  --color-surface: #141414;
+  --color-line: #262626;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Hiragino Sans",
+    "Noto Sans JP", sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-primary text-neutral-100 antialiased;
+  }
+  input,
+  select,
+  textarea {
+    @apply rounded-lg border border-line bg-surface px-3 py-2 text-neutral-100 outline-none
+      placeholder:text-neutral-500 focus:border-accent;
+  }
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 font-medium
+    transition-colors disabled:opacity-40;
+}
+@utility btn-accent {
+  @apply btn bg-accent text-primary hover:bg-green-400;
+}
+@utility btn-ghost {
+  @apply btn border border-line text-neutral-200 hover:bg-surface;
+}
+@utility card {
+  @apply rounded-xl border border-line bg-surface p-4;
+}
+
+/* Word state: background colour of the row. */
+@layer components {
+  .word-row[data-state="seen"] {
+    @apply bg-red-500/20;
+  }
+  .word-row[data-state="learning"] {
+    @apply bg-yellow-400/20;
+  }
+  .word-row[data-state="known"] {
+    @apply bg-accent/20;
+  }
+  .word-row[data-state="hidden"] {
+    @apply bg-neutral-500/10 opacity-40;
+  }
+
+  /* Annotated text: same colours; a hidden word is not coloured. */
+  .word-chip {
+    @apply cursor-pointer rounded px-0.5 hover:outline hover:outline-1 hover:outline-neutral-500;
+  }
+  .word-chip[data-state="seen"] {
+    @apply bg-red-500/25;
+  }
+  .word-chip[data-state="learning"] {
+    @apply bg-yellow-400/25;
+  }
+  .word-chip[data-state="known"] {
+    @apply bg-accent/20;
+  }
+}

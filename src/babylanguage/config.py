@@ -1,0 +1,24 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="BL_", extra="ignore")
+
+    database_url: str = "postgresql+asyncpg://babylanguage:babylanguage@localhost:5432/babylanguage"
+    secret_key: str = "dev-secret-change-me"
+    token_ttl_days: int = 30
+    cookie_secure: bool = False
+
+    # Uploaded videos: temporary file, deleted as soon as transcription is done.
+    upload_dir: str = "/tmp/babylanguage-uploads"
+
+    # faster-whisper model used when a video has no subtitles.
+    whisper_model: str = "small"
+    max_upload_mb: int = 500
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

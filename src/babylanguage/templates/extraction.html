@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "macros.html" import word_list %}
+{% block title %}Extraction · BabyLanguage{% endblock %}
+{% block content %}
+<div class="mb-4 flex items-center gap-3">
+  <a href="/extract" class="text-neutral-500 hover:text-neutral-100" aria-label="Retour">←</a>
+  <p class="min-w-0 flex-1 truncate text-sm text-neutral-400">{{ extraction.title }}</p>
+  {% if extraction.status.value == "done" %}<span class="text-sm text-neutral-500">{{ extraction.word_count }} mots</span>{% endif %}
+</div>
+
+{% if extraction.status.value == "done" %}
+  {% if segments %}
+  <div class="mb-3 flex gap-1 text-sm" role="tablist">
+    <button type="button" data-tab="words" class="tab rounded-lg border border-accent px-3 py-2 text-accent">Mots</button>
+    <button type="button" data-tab="text" class="tab rounded-lg border border-line px-3 py-2 text-neutral-400">Texte</button>
+  </div>
+  {% endif %}
+  <div data-flex data-panel="words" class="flex flex-col">{{ word_list(words, "Aucun mot retenu dans cette source.") }}</div>
+  {% if segments %}
+  <div data-panel="text" class="annotated-text hidden whitespace-pre-wrap text-lg leading-loose">
+    {%- for text, lemma_id in segments -%}
+    {%- set w = by_id.get(lemma_id) if lemma_id else None -%}
+    {%- if w -%}<span class="word-chip" role="button" tabindex="0" data-lemma="{{ w.lemma_id }}" data-state="{{ 'hidden' if w.hidden else w.status.value }}" data-status="{{ w.status.value }}" data-hidden="{{ 'true' if w.hidden else 'false' }}" data-text="{{ w.text }}" data-reading="{{ w.reading or '' }}" data-translation="{{ w.translation or '' }}">{{ text }}</span>
+    {%- else -%}{{ text }}{%- endif -%}
+    {%- endfor -%}
+  </div>
+  {% endif %}
+{% elif extraction.status.value == "failed" %}
+  <p class="card text-red-400">{{ extraction.error }}</p>
+{% else %}
+  <div id="extraction-pending" data-extraction="{{ extraction.id }}" class="flex flex-col items-center gap-3 py-16 text-neutral-400">
+    <span class="size-6 animate-spin rounded-full border-2 border-line border-t-accent"></span>
+    <p class="text-sm">Extraction en cours…</p>
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,22 @@
+_format_version: "3.0"
+
+services:
+  - name: babylanguage
+    url: http://app:8000
+    read_timeout: 300000
+    write_timeout: 300000
+    routes:
+      - name: api
+        paths: ["/api"]
+        strip_path: false
+        preserve_host: true
+      - name: web
+        paths: ["/"]
+        strip_path: false
+        preserve_host: true  # otherwise the app sees "app:8000" as the host
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 600
+          policy: local
+          limit_by: ip

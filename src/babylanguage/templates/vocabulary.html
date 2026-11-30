@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "macros.html" import word_list, icon %}
+{% block title %}Vocabulaire · BabyLanguage{% endblock %}
+{% block content %}
+<form id="word-filters" method="get" class="sticky top-0 z-10 -mx-4 mb-3 flex flex-col gap-2 bg-primary/95 px-4 pb-2 pt-1 backdrop-blur md:top-[57px] md:-mx-6 md:flex-row md:px-6">
+  <label class="relative flex-1">
+    <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500">{{ icon("search", "size-4") }}</span>
+    <input name="q" value="{{ q }}" placeholder="Rechercher" autocomplete="off" class="w-full pl-9">
+  </label>
+  <div class="flex gap-1 overflow-x-auto text-sm">
+    {% for value, label in [("", "Tous"), ("unknown", "Inconnus"), ("seen", "Vus"), ("learning", "En cours"), ("known", "Appris")] %}
+    <label class="cursor-pointer">
+      <input type="radio" name="status" value="{{ value }}" class="peer sr-only" {% if status == value %}checked{% endif %}>
+      <span class="block whitespace-nowrap rounded-lg border border-line px-3 py-2 text-neutral-400 peer-checked:border-accent peer-checked:text-accent">{{ label }}</span>
+    </label>
+    {% endfor %}
+  </div>
+</form>
+<div id="vocabulary" data-page-size="{{ page_size }}" data-offset="{{ words | length }}" data-status="{{ status }}" data-q="{{ q }}">
+  {{ word_list(words, "Aucun mot. Lancez le seed des fréquences ou une extraction.") }}
+  {% if words | length >= page_size %}<div id="word-sentinel" class="h-10"></div>{% endif %}
+</div>
+{% endblock %}

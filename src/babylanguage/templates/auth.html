@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ "Connexion" if mode == "login" else "Créer un compte" }} · BabyLanguage{% endblock %}
+{% block content %}
+<div class="mx-auto flex min-h-[80dvh] max-w-sm flex-col justify-center">
+  <p class="mb-8 text-center text-sm font-semibold uppercase tracking-[0.2em] text-accent">BabyLanguage</p>
+  <form method="post" action="/{{ mode }}" class="flex flex-col gap-3">
+    {% if mode == "register" %}
+    <input name="display_name" placeholder="Prénom" required maxlength="80" autocomplete="given-name">
+    <input type="hidden" name="timezone" id="tz" value="Europe/Paris">
+    {% endif %}
+    <input name="email" type="email" placeholder="E-mail" required value="{{ email or '' }}" autocomplete="email">
+    <input name="password" type="password" placeholder="Mot de passe" required minlength="{{ 8 if mode == 'register' else 1 }}" autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}">
+    {% if error %}<p class="text-sm text-red-400">{{ error }}</p>{% endif %}
+    <button class="btn-accent mt-2">{{ "Se connecter" if mode == "login" else "Créer le compte" }}</button>
+  </form>
+  <p class="mt-6 text-center text-sm text-neutral-500">
+    {% if mode == "login" %}<a href="/register" class="text-neutral-300 hover:text-accent">Créer un compte</a>
+    {% else %}<a href="/login" class="text-neutral-300 hover:text-accent">J'ai déjà un compte</a>{% endif %}
+  </p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>const tz = document.getElementById("tz"); if (tz) tz.value = Intl.DateTimeFormat().resolvedOptions().timeZone || tz.value;</script>
+{% endblock %}

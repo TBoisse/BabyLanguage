@@ -1,0 +1,70 @@
+[project]
+name = "babylanguage"
+version = "0.1.0"
+description = "Apprentissage du vocabulaire d'une langue"
+authors = [
+    { name = "GameLaxx", email = "tmboisse@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "fastapi[standard]>=0.165.0",
+    "fugashi>=1.5.2",
+    "ipadic>=1.0.0",
+    "jinja2>=3.1.6",
+    "lingua-language-detector>=2.2.0",
+    "orjson>=3.13.0",
+    "pwdlib[argon2]>=0.4.2",
+    "pydantic-settings>=2.16.3",
+    "pyjwt>=2.15.1",
+    "spacy>=3.8.18",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "wordfreq>=3.1.1",
+    "youtube-transcript-api>=1.2.5",
+]
+
+[project.optional-dependencies]
+# spaCy models (lemmatisation + POS) for the source languages.
+models = [
+    "en-core-web-md @ https://github.com/explosion/spacy-models/releases/download/en_core_web_md-3.8.0/en_core_web_md-3.8.0-py3-none-any.whl",
+    "fr-core-news-md @ https://github.com/explosion/spacy-models/releases/download/fr_core_news_md-3.8.0/fr_core_news_md-3.8.0-py3-none-any.whl",
+    "es-core-news-md @ https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.8.0/es_core_news_md-3.8.0-py3-none-any.whl",
+    "it-core-news-md @ https://github.com/explosion/spacy-models/releases/download/it_core_news_md-3.8.0/it_core_news_md-3.8.0-py3-none-any.whl",
+    "el-core-news-md @ https://github.com/explosion/spacy-models/releases/download/el_core_news_md-3.8.0/el_core_news_md-3.8.0-py3-none-any.whl",
+    "ru-core-news-md @ https://github.com/explosion/spacy-models/releases/download/ru_core_news_md-3.8.0/ru_core_news_md-3.8.0-py3-none-any.whl",
+    "pt-core-news-md @ https://github.com/explosion/spacy-models/releases/download/pt_core_news_md-3.8.0/pt_core_news_md-3.8.0-py3-none-any.whl",
+    "nb-core-news-md @ https://github.com/explosion/spacy-models/releases/download/nb_core_news_md-3.8.0/nb_core_news_md-3.8.0-py3-none-any.whl",
+]
+# Free local speech-to-text for videos without subtitles.
+stt = [
+    "faster-whisper>=1.2.1",
+    # faster-whisper 1.2.1 calls av.open(metadata_errors=…), removed in PyAV 19.
+    "av>=18.1.1,<19",
+    "yt-dlp>=2026.11.23",
+]
+
+[project.scripts]
+babylanguage = "babylanguage.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+ignore = ["E501", "B911"]  # line length handled by `ruff format`
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

@@ -1,0 +1,130 @@
+from datetime import date, datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl
+
+from babylanguage.models import ExtractionStatus, SourceType, WordStatus
+from babylanguage.services.vocabulary import WordAction
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RegisterIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    display_name: str = Field(min_length=1, max_length=80)
+    timezone: str = "Europe/Paris"
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class AccountOut(ORM):
+    id: int
+    email: str
+    display_name: str
+    timezone: str
+
+
+class LanguageOut(ORM):
+    code: str
+    name: str
+    ideographic: bool
+
+
+class ProfileIn(BaseModel):
+    source_lang: str
+    target_lang: str
+    daily_known: int = Field(20, ge=0, le=1000)
+    daily_learning: int = Field(10, ge=0, le=1000)
+
+
+class ProfileUpdate(BaseModel):
+    daily_known: int | None = Field(None, ge=0, le=1000)
+    daily_learning: int | None = Field(None, ge=0, le=1000)
+
+
+class ProfileOut(ORM):
+    id: int
+    source_lang: str
+    target_lang: str
+    daily_known: int
+    daily_learning: int
+
+
+class WordOut(ORM):
+    lemma_id: int
+    text: str
+    reading: str | None
+    translation: str | None
+    status: WordStatus
+    hidden: bool
+    encounters: int
+    rank: int | None = None  # frequency rank in the language
+    in_source: int | None = None
+
+
+class WordActionIn(BaseModel):
+    action: WordAction
+
+
+class TextExtractionIn(BaseModel):
+    text: str = Field(min_length=1, max_length=500_000)
+
+
+class YoutubeExtractionIn(BaseModel):
+    url: HttpUrl
+
+
+class ExtractionOut(ORM):
+    id: int
+    source_type: SourceType
+    title: str
+    status: ExtractionStatus
+    error: str | None
+    word_count: int
+    created_at: datetime
+    file_name: str | None = None
+    file_size: int | None = None
+
+
+class ExtractionDetailOut(ExtractionOut):
+    words: list[WordOut]
+    # Annotated text: [text, lemma_id | None]; each word's state is in `words`.
+    segments: list[tuple[str, int | None]] | None = None
+
+
+class StudyCardOut(BaseModel):
+    item_id: int
+    word: WordOut
+    kind: str
+
+
+class StudyOut(BaseModel):
+    day: date
+    done: int
+    total: int
+    card: StudyCardOut | None
+
+
+class AnswerIn(BaseModel):
+    rating: str = Field(pattern="^(again|hard|good)$")
+
+
+class AgendaDayOut(BaseModel):
+    day: date
+    due: int
+
+
+class PlanningOut(BaseModel):
+    today: StudyOut
+    counts: dict[WordStatus, int]
+    agenda: list[AgendaDayOut]

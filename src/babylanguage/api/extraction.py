@@ -1,0 +1,196 @@
+import asyncio
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile, status
+from sqlalchemy import select
+
+from babylanguage.api.schemas import (
+    ExtractionDetailOut,
+    ExtractionOut,
+    TextExtractionIn,
+    YoutubeExtractionIn,
+)
+from babylanguage.db import SessionDep
+from babylanguage.models import Extraction, ExtractionStatus, Profile, SourceType
+from babylanguage.nlp.media import MediaError, youtube_video_id
+from babylanguage.security import CurrentAccount
+from babylanguage.services import uploads, vocabulary
+from babylanguage.services.common import get_owned_profile
+from babylanguage.services.extraction import run_extraction
+
+router = APIRouter(tags=["extraction"])
+
+
+def _title_from_text(text: str) -> str:
+    first = " ".join(text.split())
+    return first[:80] + ("…" if len(first) > 80 else "")
+
+
+async def _create(db: SessionDep, profile: Profile, **fields) -> Extraction:
+    extraction = Extraction(profile_id=profile.id, status=ExtractionStatus.PENDING, **fields)
+    db.add(extraction)
+    await db.commit()
+    return extraction
+
+
+async def extraction_detail(db: SessionDep, profile: Profile, extraction: Extraction) -> dict:
+    words = []
+    if extraction.status == ExtractionStatus.DONE:
+        words = await vocabulary.extraction_words(db, profile, extraction.id, limit=20_000)
+    return {
+        **ExtractionOut.model_validate(extraction).model_dump(),
+        "words": words,
+        "segments": extraction.segments if words else None,
+    }
+
+
+async def create_text_extraction(db: SessionDep, profile: Profile, text: str) -> Extraction:
+    """A text is processed right away (a few seconds at most)."""
+    extraction = await _create(
+        db, profile, source_type=SourceType.TEXT, title=_title_from_text(text), source_text=text
+    )
+    await run_extraction(extraction.id)
+    await db.refresh(extraction)
+    return extraction
+
+
+async def find_done_extraction(db: SessionDep, profile: Profile, *conditions) -> Extraction | None:
+    """Source already processed successfully for this profile: return the existing result."""
+    return await db.scalar(
+        select(Extraction)
+        .where(
+            Extraction.profile_id == profile.id,
+            Extraction.status == ExtractionStatus.DONE,
+            *conditions,
+        )
+        .order_by(Extraction.created_at.desc())
+        .limit(1)
+    )
+
+
+async def create_youtube_extraction(
+    db: SessionDep, profile: Profile, url: str, background: BackgroundTasks
+) -> Extraction:
+    try:
+        video_id = youtube_video_id(url)
+    except MediaError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    canonical = f"https://www.youtube.com/watch?v={video_id}"
+    if existing := await find_done_extraction(db, profile, Extraction.source_url == canonical):
+        return existing
+    extraction = await _create(
+        db, profile, source_type=SourceType.YOUTUBE, title=canonical, source_url=canonical
+    )
+    background.add_task(run_extraction, extraction.id)
+    return extraction
+
+
+async def find_video(db: SessionDep, profile: Profile, name: str, size: int) -> Extraction | None:
+    return await find_done_extraction(
+        db, profile, Extraction.file_name == name[:255], Extraction.file_size == size
+    )
+
+
+async def create_video_extraction(
+    db: SessionDep, profile: Profile, file: UploadFile, background: BackgroundTasks
+) -> Extraction:
+    """The video is written to a temporary file, deleted after transcription."""
+    name = (file.filename or "vidéo")[:255]
+    try:
+        saved = await asyncio.to_thread(uploads.save_temporary, file.file, name)
+    except uploads.UploadTooLarge:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Fichier trop volumineux") from None
+    existing = await find_done_extraction(db, profile, Extraction.file_sha256 == saved.sha256)
+    if existing:
+        uploads.discard(saved.path)
+        return existing
+    extraction = await _create(
+        db,
+        profile,
+        source_type=SourceType.VIDEO,
+        title=name,
+        file_name=name,
+        file_size=saved.size,
+        file_sha256=saved.sha256,
+        temp_path=str(saved.path),
+    )
+    background.add_task(run_extraction, extraction.id)
+    return extraction
+
+
+@router.post(
+    "/profiles/{profile_id}/extractions/text", response_model=ExtractionDetailOut, status_code=201
+)
+async def post_text(
+    profile_id: int, data: TextExtractionIn, db: SessionDep, account: CurrentAccount
+):
+    profile = await get_owned_profile(db, account, profile_id)
+    extraction = await create_text_extraction(db, profile, data.text)
+    return await extraction_detail(db, profile, extraction)
+
+
+@router.post(
+    "/profiles/{profile_id}/extractions/youtube", response_model=ExtractionOut, status_code=202
+)
+async def post_youtube(
+    profile_id: int,
+    data: YoutubeExtractionIn,
+    background: BackgroundTasks,
+    db: SessionDep,
+    account: CurrentAccount,
+):
+    profile = await get_owned_profile(db, account, profile_id)
+    return await create_youtube_extraction(db, profile, str(data.url), background)
+
+
+@router.post(
+    "/profiles/{profile_id}/extractions/video", response_model=ExtractionOut, status_code=202
+)
+async def post_video(
+    profile_id: int,
+    file: UploadFile,
+    background: BackgroundTasks,
+    db: SessionDep,
+    account: CurrentAccount,
+):
+    profile = await get_owned_profile(db, account, profile_id)
+    return await create_video_extraction(db, profile, file, background)
+
+
+@router.get("/profiles/{profile_id}/extractions/video", response_model=ExtractionOut)
+async def lookup_video(
+    profile_id: int, name: str, size: int, db: SessionDep, account: CurrentAccount
+):
+    """Call before uploading: if the video (same name, same size) was already processed,
+    there is no need to upload it again."""
+    profile = await get_owned_profile(db, account, profile_id)
+    if extraction := await find_video(db, profile, name, size):
+        return extraction
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "Vidéo jamais traitée")
+
+
+@router.get("/profiles/{profile_id}/extractions", response_model=list[ExtractionOut])
+async def list_extractions(profile_id: int, db: SessionDep, account: CurrentAccount):
+    profile = await get_owned_profile(db, account, profile_id)
+    stmt = (
+        select(Extraction)
+        .where(Extraction.profile_id == profile.id)
+        .order_by(Extraction.created_at.desc())
+        .limit(50)
+    )
+    return (await db.scalars(stmt)).all()
+
+
+async def get_owned_extraction(
+    db: SessionDep, account, extraction_id: int
+) -> tuple[Profile, Extraction]:
+    extraction = await db.get(Extraction, extraction_id)
+    if extraction is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Extraction introuvable")
+    profile = await get_owned_profile(db, account, extraction.profile_id)
+    return profile, extraction
+
+
+@router.get("/extractions/{extraction_id}", response_model=ExtractionDetailOut)
+async def get_extraction(extraction_id: int, db: SessionDep, account: CurrentAccount):
+    profile, extraction = await get_owned_extraction(db, account, extraction_id)
+    return await extraction_detail(db, profile, extraction)

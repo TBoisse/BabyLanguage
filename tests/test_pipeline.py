@@ -1,0 +1,90 @@
+"""Tests against the real spaCy models (`models` extra)."""
+
+import importlib.util
+
+import pytest
+
+from babylanguage.nlp.detection import WrongLanguageError
+from babylanguage.nlp.media import MediaError, youtube_video_id
+
+pytestmark = pytest.mark.skipif(
+    importlib.util.find_spec("fr_core_news_md") is None, reason="extra `models` non installé"
+)
+
+
+def extract(text, source, target="en"):
+    from babylanguage.nlp.pipeline import extract_words
+
+    return extract_words(text, source, target)
+
+
+def test_french_lemmas_and_counts():
+    result = extract(
+        "Les chats noirs mangeaient rapidement. Ensuite le chat dort tranquillement.", "fr"
+    )
+    assert result.counts["chat"] == 2
+    assert {"noir", "manger", "rapidement", "dormir", "tranquillement"} <= set(result.counts)
+    assert not {"le", "les", "ensuite."} & set(result.counts)
+
+
+def test_japanese_reading_and_streaks():
+    result = extract("猫が速く走っていました。犬は本を読んでいる。猫がいる。", "ja", "fr")
+    assert result.words["猫"].reading == "ねこ"
+    assert result.words["読む"].reading == "よむ"
+    assert result.counts["猫"] == 2
+    assert result.counts["いる"] == 1  # standalone verb, not the auxiliary of 読んでいる
+
+
+@pytest.mark.parametrize(
+    ("text", "source", "unit", "lemma"),
+    [
+        ("Le chat a mangé la souris.", "fr", "a mangé", "manger"),
+        ("The dogs have been running.", "en", "have been running", "run"),
+        ("He comido demasiado.", "es", "He comido", "comer"),
+    ],
+)
+def test_auxiliaries_grouped_with_verb(text, source, unit, lemma):
+    result = extract(text, source)
+    assert (unit, lemma) in [(s.text, s.lemma) for s in result.segments]
+
+
+def test_segments_rebuild_text():
+    text = (
+        "Le chat mange la souris dans le jardin pendant que le chien aboie très fort.  "
+        "The fox jumps over the lazy dog.\nEnsuite le chien dort tranquillement sous la table."
+    )
+    result = extract(text, "fr")
+    assert "".join(s.text for s in result.segments) == text
+
+
+def test_wrong_language_rejected():
+    with pytest.raises(WrongLanguageError):
+        extract("This text is entirely written in English and must be rejected.", "fr")
+
+
+def test_foreign_passages_ignored():
+    text = (
+        "Le chat mange la souris dans le jardin pendant que le chien aboie très fort. "
+        "The fox jumps over the lazy dog. "
+        "Ensuite le chien dort tranquillement sous la table de la cuisine."
+    )
+    result = extract(text, "fr")
+    assert "chien" in result.counts
+    assert not {"fox", "jump", "lazy", "dog"} & set(result.counts)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "https://youtu.be/dQw4w9WgXcQ?t=10",
+        "https://m.youtube.com/shorts/dQw4w9WgXcQ",
+    ],
+)
+def test_youtube_id(url):
+    assert youtube_video_id(url) == "dQw4w9WgXcQ"
+
+
+def test_youtube_invalid():
+    with pytest.raises(MediaError):
+        youtube_video_id("https://example.com/watch?v=dQw4w9WgXcQ")
