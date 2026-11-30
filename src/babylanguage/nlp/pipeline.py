@@ -20,7 +20,7 @@ from spacy.language import Language as SpacyLanguage
 from wordfreq import get_frequency_dict
 
 from babylanguage.languages import get_language
-from babylanguage.nlp import japanese
+from babylanguage.nlp import japanese, spanish
 from babylanguage.nlp.detection import language_spans
 from babylanguage.nlp.rules import RuleContext, Word, apply_rules
 
@@ -107,11 +107,27 @@ def _chunks(text: str) -> Iterator[str]:
         yield buffer
 
 
+def _token_analyses(tokens: list, code: str, nlp: SpacyLanguage) -> list[tuple[str, str]]:
+    """(lemma, part of speech) of each token, with the per-language corrections that must
+    happen before grouping (a corrected auxiliary must still be grouped with its verb)."""
+    analyses = [(t.lemma_ or t.text, t.pos_) for t in tokens]
+    if code == "es":
+        for i, token in enumerate(tokens):
+            lemma = spanish.vosotros_lemma(token, nlp, lambda w: zipf(w, code))
+            if lemma is not None:
+                pos = "AUX" if lemma in spanish.AUXILIARIES else "VERB"
+                analyses[i] = (lemma, pos)
+    return analyses
+
+
 def _spacy_units(text: str, code: str) -> Iterator[Unit]:
     """Same idea as for Japanese: auxiliaries right before a verb form a single unit with
     the verb ("a mangé", "has been eating", "έχω φάει")."""
-    for doc in get_nlp(code).pipe(_chunks(text), batch_size=16):
+    nlp = get_nlp(code)
+    for doc in nlp.pipe(_chunks(text), batch_size=16):
         tokens = list(doc)
+        analyses = _token_analyses(tokens, code, nlp)
+        pos = [p for _lemma, p in analyses]
         i = 0
         while i < len(tokens):
             token = tokens[i]
@@ -120,18 +136,18 @@ def _spacy_units(text: str, code: str) -> Iterator[Unit]:
                 i += 1
                 continue
             end = i
-            if token.pos_ == "AUX":
+            if pos[i] == "AUX":
                 j = i
-                while j + 1 < len(tokens) and tokens[j].pos_ == "AUX":
+                while j + 1 < len(tokens) and pos[j] == "AUX":
                     j += 1
-                if tokens[j].pos_ == "VERB" and j > i:
+                if pos[j] == "VERB" and j > i:
                     end = j
             head = tokens[end]
             text_ = "".join(t.text_with_ws for t in tokens[i:end]) + head.text
             if token.is_punct or head.is_punct:
                 yield Unit(text_, None, "PUNCT")
             else:
-                yield Unit(text_, head.lemma_ or head.text, head.pos_)
+                yield Unit(text_, *analyses[end])
             if head.whitespace_:
                 yield Unit(head.whitespace_, None, "SPACE")
             i = end + 1

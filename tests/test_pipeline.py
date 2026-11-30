@@ -41,11 +41,45 @@ def test_japanese_reading_and_streaks():
         ("Le chat a mangé la souris.", "fr", "a mangé", "manger"),
         ("The dogs have been running.", "en", "have been running", "run"),
         ("He comido demasiado.", "es", "He comido", "comer"),
+        ("Espero que hayáis comido bien.", "es", "hayáis comido", "comer"),
     ],
 )
 def test_auxiliaries_grouped_with_verb(text, source, unit, lemma):
     result = extract(text, source)
     assert (unit, lemma) in [(s.text, s.lemma) for s in result.segments]
+
+
+def spanish_units(text):
+    """Segmentation only: short sentences are too short for a reliable language detection."""
+    from babylanguage.nlp.pipeline import units
+
+    return [(u.text, u.lemma) for u in units(text, "es") if u.lemma]
+
+
+@pytest.mark.parametrize(
+    ("text", "unit", "lemma"),
+    [
+        ("¿Sabéis dónde está?", "Sabéis", "saber"),
+        ("Decís muchas tonterías.", "Decís", "decir"),
+        ("Espero que hayáis comido.", "hayáis comido", "comer"),
+        ("Vosotros coméis pan.", "coméis", "comer"),
+        ("Ya lo creéis.", "creéis", "creer"),  # indicative before subjunctive (crear)
+        ("Comeríais más.", "Comeríais", "comer"),
+        ("Cantasteis bien.", "Cantasteis", "cantar"),
+        ("Si tuvieseis tiempo.", "tuvieseis", "tener"),
+        ("Hablabais mucho.", "Hablabais", "hablar"),
+        ("Decid la verdad.", "Decid", "decir"),
+    ],
+)
+def test_spanish_vosotros_forms(text, unit, lemma):
+    assert (unit, lemma) in spanish_units(text)
+
+
+def test_spanish_vosotros_no_false_positives():
+    found = dict(spanish_units("Tengo sed de verdad en París con Solís. El país vive una crisis."))
+    for word in ("sed", "verdad", "país", "crisis"):
+        assert found[word] == word
+    assert found["París"] == "París" and found["Solís"] == "Solís"
 
 
 def test_segments_rebuild_text():
