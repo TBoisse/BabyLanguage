@@ -122,3 +122,50 @@ def test_youtube_id(url):
 def test_youtube_invalid():
     with pytest.raises(MediaError):
         youtube_video_id("https://example.com/watch?v=dQw4w9WgXcQ")
+
+
+def test_sentences_ignore_single_line_breaks():
+    from babylanguage.nlp.detection import sentences
+
+    text = "Hola a\ntodos. ¿Qué tal?\n\nOtro párrafo\nsin punto"
+    parts = [text[a:b] for a, b in sentences(text)]
+    assert "".join(parts) == text
+    assert parts == ["Hola a\ntodos. ", "¿Qué tal?\n\n", "Otro párrafo\nsin punto"]
+
+
+def test_subtitles_cut_mid_sentence_stay_in_source():
+    text = (
+        "qué nos\naporta Dostoievski, quién fue él y por\nqué es importante su vida para sus\n"
+        "obras, por qué a mí me gusta tanto, por\nqué es considerado uno de los grandes\n"
+        "autores de la historia de la literatura\ny también al final os diré el orden de\n"
+        "lectura que yo recomiendo"
+    )
+    result = extract(text, "es")
+    assert all(s.lemma is not None or s.pos is not None for s in result.segments)
+    assert {"importante", "vida", "obra", "gustar", "considerar", "autor", "orden"} <= set(
+        result.counts
+    )
+
+
+@pytest.mark.parametrize(
+    ("code", "text"),
+    [
+        (
+            "es",
+            "Sí. Claro. Vale, vamos. No sé. Gracias. Me gusta mucho este libro porque es muy interesante.",
+        ),
+        (
+            "fr",
+            "Oui. Bon. D'accord. Merci. Ce livre me plaît beaucoup parce qu'il est vraiment intéressant.",
+        ),
+    ],
+)
+def test_short_sentences_stay_in_source(code, text):
+    from babylanguage.nlp.detection import language_spans
+
+    assert language_spans(text, code) == [(0, len(text), True)]
+
+
+def test_short_foreign_text_rejected():
+    with pytest.raises(WrongLanguageError):
+        extract("Thank you. See you soon.", "fr")

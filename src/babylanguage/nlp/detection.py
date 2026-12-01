@@ -1,6 +1,7 @@
 """Language detection: the source must be in the source language, and passages in another
 language are ignored."""
 
+import re
 from functools import lru_cache
 
 from lingua import Language, LanguageDetector, LanguageDetectorBuilder
@@ -58,43 +59,65 @@ _ALIASES: dict[str, frozenset[Language]] = {
 }
 
 
+# End of a sentence: final punctuation (plus closing quotes/brackets) followed by whitespace or
+# the end of the text, or a blank line. A single line break does not end a sentence: subtitles
+# are cut in the middle of sentences.
+_SENTENCE_END = re.compile(r"[.!?…]+[\"'»”’)\]]*(?:\s+|$)|[。！？]+[」』）]*\s*|\n[^\S\n]*\n\s*")
+
+
+# Sentences with fewer letters are not judged on their own.
+_MIN_LETTERS = 15
+
+
+def sentences(text: str) -> list[tuple[int, int]]:
+    """Splits `text` into contiguous (start, end) sentences covering the whole text; the
+    whitespace following a sentence belongs to it."""
+    bounds: list[tuple[int, int]] = []
+    start = 0
+    for m in _SENTENCE_END.finditer(text):
+        if m.end() > start:
+            bounds.append((start, m.end()))
+            start = m.end()
+    if start < len(text):
+        bounds.append((start, len(text)))
+    return bounds
+
+
 def language_spans(text: str, source: str) -> list[tuple[int, int, bool]]:
     """Splits `text` into contiguous spans (start, end, is_in_source_language) covering the
-    whole text. Raises WrongLanguageError when the majority language (by number of
-    characters) is not `source`."""
+    whole text, one language per sentence. Raises WrongLanguageError when the majority
+    language (by number of characters) is not `source`."""
     expected = _LINGUA[source]
     accepted = {expected} | _ALIASES.get(source, frozenset())
     detector = _detector()
-    results = sorted(detector.detect_multiple_languages_of(text), key=lambda r: r.start_index)
-    if not results:
-        detected = detector.detect_language_of(text)
-        if detected not in accepted:
-            raise WrongLanguageError(source, _code(detected))
-        return [(0, len(text), True)]
 
-    coverage: dict[Language, int] = {}
-    for r in results:
-        language = expected if r.language in accepted else r.language
-        coverage[language] = coverage.get(language, 0) + r.end_index - r.start_index
-    main = max(coverage, key=coverage.__getitem__)
+    def judge(sentence: str) -> Language | None:
+        language = detector.detect_language_of(sentence)
+        return expected if language in accepted else language
+
+    spans: list[tuple[int, int, bool]] = []
+    coverage: dict[Language | None, int] = {}
+    for start, end in sentences(text):
+        sentence = text[start:end]
+        letters = sum(c.isalpha() for c in sentence)
+        if letters < _MIN_LETTERS:
+            # Too short to be told apart from a neighbouring language ("No sé.",
+            # "D'accord."): kept with the source.
+            spans.append((start, end, True))
+            continue
+        language = judge(sentence)
+        coverage[language] = coverage.get(language, 0) + letters
+        spans.append((start, end, language == expected))
+
+    if not coverage and any(c.isalpha() for c in text):
+        coverage[judge(text)] = 1  # only short sentences: judge the text as a whole
+    main = max(coverage, key=coverage.__getitem__) if coverage else expected
     if main != expected:
         raise WrongLanguageError(source, _code(main))
 
-    spans: list[tuple[int, int, bool]] = []
-    cursor = 0
-    for r in results:
-        if r.start_index > cursor:
-            spans.append((cursor, r.start_index, False))
-        start = max(r.start_index, cursor)
-        if r.end_index > start:
-            spans.append((start, r.end_index, r.language in accepted))
-        cursor = max(cursor, r.end_index)
-    if cursor < len(text):
-        spans.append((cursor, len(text), False))
-
     merged: list[tuple[int, int, bool]] = []
     for span in spans:
-        if merged and merged[-1][2] == span[2] and merged[-1][1] == span[0]:
+        if merged and merged[-1][2] == span[2]:
             merged[-1] = (merged[-1][0], span[1], span[2])
         else:
             merged.append(span)
