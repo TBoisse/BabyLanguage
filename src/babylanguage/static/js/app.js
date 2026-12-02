@@ -217,6 +217,44 @@ for (const form of document.querySelectorAll(".extract-form")) {
   });
 }
 
+// Extraction history: multiple selection, then deletion (inline confirmation).
+const historyForm = document.getElementById("history");
+if (historyForm) {
+  const boxes = [...historyForm.querySelectorAll("input[name=ids]")];
+  const start = historyForm.querySelector("[data-select-start]");
+  const cancel = historyForm.querySelector("[data-select-cancel]");
+  const remove = historyForm.querySelector("[data-select-delete]");
+  let selecting = false;
+  const refresh = () => {
+    const n = boxes.filter((b) => b.checked).length;
+    remove.disabled = n === 0;
+    if (remove.dataset.armed !== "true") remove.textContent = n ? `Supprimer (${n})` : "Supprimer";
+  };
+  const setSelecting = (on) => {
+    selecting = on;
+    for (const box of boxes) {
+      box.classList.toggle("hidden", !on);
+      if (!on) box.checked = false;
+    }
+    start.classList.toggle("hidden", on);
+    cancel.classList.toggle("hidden", !on);
+    remove.classList.toggle("hidden", !on);
+    refresh();
+  };
+  start?.addEventListener("click", () => setSelecting(true));
+  cancel?.addEventListener("click", () => setSelecting(false));
+  historyForm.addEventListener("change", refresh);
+  // While selecting, a click on a row toggles it instead of opening the extraction.
+  historyForm.addEventListener("click", (event) => {
+    const link = event.target.closest("li a");
+    if (!selecting || !link) return;
+    event.preventDefault();
+    const box = link.parentElement.querySelector("input[name=ids]");
+    if (!box.disabled) box.checked = !box.checked;
+    refresh();
+  });
+}
+
 // Colours of the annotated text: can be switched off; always on when the page opens.
 const colorsToggle = document.getElementById("colors-toggle");
 const annotated = document.getElementById("annotated-text");

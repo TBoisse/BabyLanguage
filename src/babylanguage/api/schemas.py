@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl
+from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, HttpUrl
 
 from babylanguage.models import ExtractionStatus, SourceType, WordStatus
 from babylanguage.services.vocabulary import WordAction
@@ -91,6 +91,14 @@ class YoutubeExtractionIn(BaseModel):
     title: Title = None
 
 
+class ExtractionsDeleteIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+class ExtractionsDeleteOut(BaseModel):
+    deleted: int
+
+
 class ExtractionTitleIn(BaseModel):
     title: Title = None
 
@@ -98,8 +106,12 @@ class ExtractionTitleIn(BaseModel):
 class ExtractionOut(ORM):
     id: int
     source_type: SourceType
-    title: str = Field(validation_alias="display_title")  # what to display
-    custom_title: str | None = Field(validation_alias="title")  # set by the user
+    # Read from an `Extraction` (display_title / title) or from an already dumped dict
+    # (title / custom_title, e.g. `extraction_detail`, validated again by FastAPI).
+    title: str = Field(validation_alias=AliasChoices("display_title", "title"))  # displayed
+    custom_title: str | None = Field(
+        validation_alias=AliasChoices("custom_title", "title")
+    )  # set by the user
     status: ExtractionStatus
     error: str | None
     word_count: int

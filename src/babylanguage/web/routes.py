@@ -264,6 +264,19 @@ async def extract_video(
     return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
 
 
+@router.post("/extract/delete")
+async def extract_delete(
+    db: SessionDep,
+    profile: WebProfile,
+    ids: Annotated[list[int], Form()] = [],  # noqa: B006
+):
+    try:
+        await extraction_api.remove_extractions(db, profile, ids)
+    except HTTPException as exc:
+        return RedirectResponse(f"/extract?error={exc.detail}", status_code=303)
+    return RedirectResponse("/extract", status_code=303)
+
+
 @router.get("/extract/{extraction_id}")
 async def extraction_page(
     request: Request, db: SessionDep, account: WebAccount, extraction_id: int

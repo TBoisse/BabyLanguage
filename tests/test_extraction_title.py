@@ -48,6 +48,18 @@ def test_extraction_out_exposes_both_titles():
     assert (out.title, out.custom_title) == ("Mi título", "Mi título")
 
 
+def test_extraction_detail_dict_validates_again():
+    # FastAPI validates the dict returned by `extraction_detail` against the response model.
+    from babylanguage.api.schemas import ExtractionDetailOut
+
+    dumped = ExtractionOut.model_validate(_extraction(title="Mi título", source_text="Hola."))
+    detail = ExtractionDetailOut.model_validate({**dumped.model_dump(), "words": []})
+    assert (detail.title, detail.custom_title) == ("Mi título", "Mi título")
+    dumped = ExtractionOut.model_validate(_extraction(source_text="Hola a todos."))
+    detail = ExtractionDetailOut.model_validate({**dumped.model_dump(), "words": []})
+    assert (detail.title, detail.custom_title) == ("Hola a todos.", None)
+
+
 def test_clean_title():
     assert clean_title("  Mon   titre \n") == "Mon titre"
     assert clean_title("   ") is None

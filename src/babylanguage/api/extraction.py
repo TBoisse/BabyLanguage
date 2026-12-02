@@ -7,6 +7,8 @@ from sqlalchemy import select
 from babylanguage.api.schemas import (
     ExtractionDetailOut,
     ExtractionOut,
+    ExtractionsDeleteIn,
+    ExtractionsDeleteOut,
     ExtractionTitleIn,
     TextExtractionIn,
     YoutubeExtractionIn,
@@ -17,7 +19,11 @@ from babylanguage.nlp.media import MediaError, youtube_video_id
 from babylanguage.security import CurrentAccount
 from babylanguage.services import uploads, vocabulary
 from babylanguage.services.common import get_owned_profile
-from babylanguage.services.extraction import run_extraction
+from babylanguage.services.extraction import (
+    ExtractionInProgress,
+    delete_extractions,
+    run_extraction,
+)
 
 router = APIRouter(tags=["extraction"])
 
@@ -233,3 +239,22 @@ async def patch_extraction(
     """Renames an extraction at any time; an empty title goes back to the default one."""
     _, extraction = await get_owned_extraction(db, account, extraction_id)
     return await set_title(db, extraction, data.title)
+
+
+async def remove_extractions(db: SessionDep, profile: Profile, ids: list[int]) -> int:
+    try:
+        return await delete_extractions(db, profile, ids)
+    except ExtractionInProgress:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Extraction en cours : attendre la fin pour la supprimer"
+        ) from None
+
+
+@router.post("/profiles/{profile_id}/extractions/delete", response_model=ExtractionsDeleteOut)
+async def post_delete_extractions(
+    profile_id: int, data: ExtractionsDeleteIn, db: SessionDep, account: CurrentAccount
+):
+    """Deletes several extractions at once; their encounters are removed (see
+    `services.extraction.delete_extractions`)."""
+    profile = await get_owned_profile(db, account, profile_id)
+    return {"deleted": await remove_extractions(db, profile, data.ids)}

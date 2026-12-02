@@ -24,12 +24,14 @@ export default function ExtractScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<Extraction[]>([]);
+  // Multiple selection of the history (null = not selecting); deletion in two steps.
+  const [selected, setSelected] = useState<Set<number> | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (profile) api<Extraction[]>(`/profiles/${profile.id}/extractions`).then(setHistory).catch(() => {});
-    }, [profile]),
-  );
+  const loadHistory = useCallback(() => {
+    if (profile) api<Extraction[]>(`/profiles/${profile.id}/extractions`).then(setHistory).catch(() => {});
+  }, [profile]);
+  useFocusEffect(loadHistory);
 
   if (!profile) return <Screen><NoProfile /></Screen>;
 
@@ -95,6 +97,34 @@ export default function ExtractScreen() {
     });
   };
 
+  const inProgress = (e: Extraction) => e.status === "pending" || e.status === "processing";
+  const stopSelecting = () => {
+    setSelected(null);
+    setConfirmDelete(false);
+  };
+  const toggle = (e: Extraction) => {
+    if (inProgress(e)) return;
+    const next = new Set(selected ?? []);
+    if (next.has(e.id)) next.delete(e.id);
+    else next.add(e.id);
+    setSelected(next);
+    setConfirmDelete(false);
+  };
+  const deleteSelected = async () => {
+    if (!selected?.size) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    try {
+      await api(`/profiles/${profile.id}/extractions/delete`, { body: { ids: [...selected] } });
+      stopSelecting();
+      loadHistory();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   const header = (
     <View style={{ gap: 12, paddingVertical: 12 }}>
       <View style={styles.tabs}>
@@ -134,6 +164,30 @@ export default function ExtractScreen() {
         <Button label={busy ?? "Choisir une vidéo"} onPress={extractVideo} disabled={!!busy} />
       ) : null}
       <ErrorText text={error} />
+      {history.length ? (
+        <View style={styles.selectBar}>
+          {selected ? (
+            <>
+              <Pressable onPress={stopSelecting} hitSlop={8}>
+                <Text style={ui.muted}>Annuler</Text>
+              </Pressable>
+              <Pressable onPress={deleteSelected} disabled={!selected.size} hitSlop={8}>
+                <Text style={{ color: confirmDelete ? colors.red : selected.size ? colors.text : colors.faint }}>
+                  {confirmDelete
+                    ? "Confirmer la suppression"
+                    : selected.size
+                      ? `Supprimer (${selected.size})`
+                      : "Supprimer"}
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <Pressable onPress={() => setSelected(new Set())} hitSlop={8}>
+              <Text style={ui.muted}>Sélectionner</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : null}
     </View>
   );
 
@@ -145,7 +199,14 @@ export default function ExtractScreen() {
         ListHeaderComponent={header}
         keyboardShouldPersistTaps="handled"
         renderItem={({ item }) => (
-          <Pressable style={styles.item} onPress={() => router.push(`/extraction/${item.id}`)}>
+          <Pressable
+            style={[styles.item, selected?.has(item.id) && styles.selected]}
+            onPress={() => (selected ? toggle(item) : router.push(`/extraction/${item.id}`))}
+            onLongPress={() => (selected ? toggle(item) : !inProgress(item) && setSelected(new Set([item.id])))}
+          >
+            {selected ? (
+              <View style={[styles.check, selected.has(item.id) && styles.checked, inProgress(item) && { opacity: 0.3 }]} />
+            ) : null}
             <Text style={styles.kind}>{SOURCE_LABELS[item.source_type]}</Text>
             <Text style={styles.title} numberOfLines={1}>
               {item.title}
@@ -167,7 +228,11 @@ export default function ExtractScreen() {
 
 const styles = StyleSheet.create({
   tabs: { flexDirection: "row", gap: 6 },
-  item: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 4 },
+  item: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 4, borderRadius: 8 },
+  selected: { backgroundColor: colors.surface },
+  selectBar: { flexDirection: "row", justifyContent: "flex-end", gap: 20, paddingTop: 4 },
+  check: { width: 18, height: 18, borderRadius: 4, borderWidth: 2, borderColor: colors.faint },
+  checked: { backgroundColor: colors.accent, borderColor: colors.accent },
   kind: { width: 60, color: colors.faint, fontSize: 11, textTransform: "uppercase" },
   title: { flex: 1, color: colors.text },
 });

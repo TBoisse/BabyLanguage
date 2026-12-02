@@ -59,14 +59,41 @@ _ALIASES: dict[str, frozenset[Language]] = {
 }
 
 
-# End of a sentence: final punctuation (plus closing quotes/brackets) followed by whitespace or
-# the end of the text, or a blank line. A single line break does not end a sentence: subtitles
-# are cut in the middle of sentences.
-_SENTENCE_END = re.compile(r"[.!?…]+[\"'»”’)\]]*(?:\s+|$)|[。！？]+[」』）]*\s*|\n[^\S\n]*\n\s*")
+# End of a sentence: final punctuation (plus closing quotes/brackets, possibly after a space)
+# followed by whitespace or the end of the text, or a blank line. A single line break does not
+# end a sentence: subtitles are cut in the middle of sentences.
+_SENTENCE_END = re.compile(
+    r"[.!?…]+(?:[^\S\n]*[\"'»”’)\]])*(?:\s+|$)|[。！？]+[」』）]*\s*|\n[^\S\n]*\n\s*"
+)
 
 
 # Sentences with fewer letters are not judged on their own.
 _MIN_LETTERS = 15
+
+
+# A run of line breaks with the horizontal whitespace around it.
+_LINE_BREAKS = re.compile(r"[^\S\n]*\n(?:[^\S\n]*\n)*[^\S\n]*")
+# Text ending a sentence: final punctuation, possibly followed by closing quotes/brackets
+# (French typography puts a space before "»").
+_ENDS_SENTENCE = re.compile(r"(?:[.!?…]+(?:[^\S\n]*[\"'»”’)\]])*|[。！？]+[」』）]*)$")
+# Languages written without spaces between words: lines are joined without a space.
+_NO_SPACE_LANGUAGES = frozenset({"ja"})
+
+
+def join_sentence_lines(text: str, code: str) -> str:
+    """Joins the lines of a sentence cut by a line break (subtitles, transcripts): a single
+    line break not preceded by final punctuation becomes a space. Line breaks after the end
+    of a sentence ("Bonjour.\nComment ça va ?") and blank lines (paragraphs) are kept."""
+    joiner = "" if code in _NO_SPACE_LANGUAGES else " "
+
+    def replace(m: re.Match[str]) -> str:
+        if m.start() == 0 or m.end() == len(text) or m.group().count("\n") > 1:
+            return m.group()
+        if _ENDS_SENTENCE.search(text, 0, m.start()):
+            return m.group()
+        return joiner
+
+    return _LINE_BREAKS.sub(replace, text)
 
 
 def sentences(text: str) -> list[tuple[int, int]]:

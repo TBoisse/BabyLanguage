@@ -218,3 +218,21 @@ def test_places_need_a_capitalised_proper_noun():
     assert found == {"Nice": "Nice", "France": "France"}
     assert result.counts["Nice"] == 1
     assert result.counts["nice"] == 2  # the adjective, also at the start of a sentence
+
+
+def test_join_sentence_lines():
+    from babylanguage.nlp.detection import join_sentence_lines
+
+    text = (
+        "qué nos\naporta Dostoievski, quién fue él y por\nqué es importante.\n"
+        "Bonjour.\nComment ça va ?\n«  Très bien. »\nOn continue\n\nNouveau paragraphe\n"
+    )
+    assert join_sentence_lines(text, "es") == (
+        "qué nos aporta Dostoievski, quién fue él y por qué es importante.\n"
+        "Bonjour.\nComment ça va ?\n«  Très bien. »\nOn continue\n\nNouveau paragraphe\n"
+    )
+    assert (
+        join_sentence_lines("今日は\nいい天気です。\n明日も", "ja")
+        == "今日はいい天気です。\n明日も"
+    )
+    assert join_sentence_lines("mot  \n  suivant", "fr") == "mot suivant"
