@@ -3,7 +3,7 @@
 {% block content %}
 {% set src = LANGUAGES[profile.source_lang] %}
 <div class="grid gap-6 md:grid-cols-[3fr_2fr]">
-  <section>
+  <section class="min-w-0">
     <div class="mb-3 flex gap-1 text-sm" role="tablist">
       {% for key, label in [("text", "Texte"), ("youtube", "YouTube"), ("video", "Vidéo")] %}
       <button type="button" data-tab="{{ key }}" class="tab rounded-lg border px-3 py-2 {{ 'border-accent text-accent' if loop.first else 'border-line text-neutral-400' }}">{{ label }}</button>
@@ -29,7 +29,7 @@
     {% if error %}<p class="mt-3 text-sm text-red-400">{{ error }}</p>{% endif %}
   </section>
 
-  <form id="history" method="post" action="/extract/delete">
+  <form id="history" method="post" action="/extract/delete" class="min-w-0">
     {% if history %}
     <div class="mb-2 flex min-h-9 items-center justify-end gap-2 text-sm">
       <button type="button" data-select-start class="text-neutral-400 hover:text-neutral-100">Sélectionner</button>

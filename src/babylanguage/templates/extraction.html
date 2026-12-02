@@ -24,7 +24,7 @@
       <button type="button" id="colors-toggle" role="switch" aria-checked="true" class="switch"></button>
     </label>
   </div>
-  <div id="annotated-text" class="annotated-text whitespace-pre-wrap text-lg leading-loose">
+  <div id="annotated-text" class="annotated-text whitespace-pre-wrap wrap-anywhere text-lg leading-loose">
     {%- for text, lemma_id in segments -%}
     {%- set w = by_id.get(lemma_id) if lemma_id else None -%}
     {%- if w -%}<span class="word-chip" role="button" tabindex="0" data-lemma="{{ w.lemma_id }}" data-state="{{ 'hidden' if w.hidden else w.status.value }}" data-status="{{ w.status.value }}" data-hidden="{{ 'true' if w.hidden else 'false' }}" data-text="{{ w.text }}" data-reading="{{ w.reading or '' }}" data-translation="{{ w.translation or '' }}">{{ text }}</span>
