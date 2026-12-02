@@ -97,7 +97,7 @@ Configuration through environment variables prefixed with `BL_` (see `config.py`
 
 ## Provisional decisions / open points
 
-- `srs.py`: interval = 2.5^(degree−1) days (1, 1, 3, 6, 16, then 30 = cap), `MAX_DEGREE = 10`, Correct = +2. The whole formula lives in this file; the user will specify how the degree is used.
+- `srs.py`: interval = shifted Fibonacci (user's decision: degree 1 = 1 d, 2 = 2 d, 4 = 5 d → 1, 1, 2, 3, 5, 8, 13, 21, then 30 = cap from degree 8), `MAX_DEGREE = 10`, Correct = +2. The whole formula lives in this file; the user will specify how the degree is used.
 - `lemmas.pos` = part of speech of the first occurrence: it can push the wrong sense first when translating ("study" first seen as a noun -> "étude" rather than "étudier").
 - The original extension's settings (skip katakana/adverbs/numbers, particle colouring) are not exposed yet.
 - Imperfect lemmatisation depending on the language (e.g. ru `больший`, nb `hunde`, el forms not lemmatised): to be fixed with per-language rules.
