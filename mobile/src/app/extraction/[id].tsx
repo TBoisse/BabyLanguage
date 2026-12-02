@@ -2,7 +2,7 @@
 
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Chip, Empty, ErrorText, Loading, Screen, ui } from "@/components/ui";
 import { useWordMenu, WordRow } from "@/components/word";
@@ -17,6 +17,7 @@ export default function ExtractionScreen() {
   const [data, setData] = useState<ExtractionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"words" | "text">("words");
+  const [title, setTitle] = useState<string | null>(null); // being edited; null = not loaded
 
   // Load, then poll while a video is still being processed in the background.
   useEffect(() => {
@@ -27,6 +28,7 @@ export default function ExtractionScreen() {
         const detail = await api<ExtractionDetail>(`/extractions/${id}`);
         if (cancelled) return;
         setData(detail);
+        setTitle((current) => current ?? detail.custom_title ?? "");
         if (detail.status === "pending" || detail.status === "processing") timer = setTimeout(tick, 3000);
       } catch (e) {
         if (!cancelled) setError((e as Error).message);
@@ -50,6 +52,21 @@ export default function ExtractionScreen() {
     );
   const { open, menu, error: menuError } = useWordMenu(profile?.id, updateWord);
 
+  // Title editable at any time; emptied = default title (first words of the text).
+  const saveTitle = async () => {
+    if (!data || title === null || title.trim() === (data.custom_title ?? "")) return;
+    try {
+      const updated = await api<ExtractionDetail>(`/extractions/${id}`, {
+        method: "PATCH",
+        body: { title: title.trim() || null },
+      });
+      setData((current) => current && { ...current, title: updated.title, custom_title: updated.custom_title });
+      setTitle(updated.custom_title ?? "");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   const byId = useMemo(() => new Map(data?.words.map((w) => [w.lemma_id, w]) ?? []), [data]);
 
   return (
@@ -58,9 +75,17 @@ export default function ExtractionScreen() {
         <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Retour">
           <Text style={styles.back}>←</Text>
         </Pressable>
-        <Text style={styles.title} numberOfLines={1}>
-          {data?.title ?? ""}
-        </Text>
+        <TextInput
+          style={styles.title}
+          value={title ?? ""}
+          onChangeText={setTitle}
+          onEndEditing={saveTitle}
+          placeholder={data?.title ?? ""}
+          placeholderTextColor={colors.muted}
+          maxLength={255}
+          returnKeyType="done"
+          accessibilityLabel="Titre"
+        />
         {data?.status === "done" ? <Text style={ui.muted}>{data.word_count} mots</Text> : null}
       </View>
       <ErrorText text={error ?? menuError} />
@@ -119,7 +144,7 @@ export default function ExtractionScreen() {
 const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
   back: { color: colors.muted, fontSize: 20 },
-  title: { flex: 1, color: colors.muted, fontSize: 13 },
+  title: { flex: 1, color: colors.text, fontSize: 13, paddingVertical: 4 },
   tabs: { flexDirection: "row", gap: 6, marginBottom: 12 },
   annotated: { color: colors.text, fontSize: 18, lineHeight: 34 },
 });

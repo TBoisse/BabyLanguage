@@ -193,12 +193,20 @@ for (const form of document.querySelectorAll(".extract-form")) {
       // Video already processed (same name, same size): open the result without uploading it again.
       event.preventDefault();
       button.disabled = true;
+      let existing = null;
       try {
         const params = new URLSearchParams({ name: file.name, size: String(file.size) });
-        const existing = await api(`/profiles/${profileId}/extractions/video?${params}`);
+        existing = await api(`/profiles/${profileId}/extractions/video?${params}`);
+      } catch { /* never processed: upload it */ }
+      if (existing) {
+        const title = form.elements.title.value.trim();
+        if (title) {
+          await api(`/extractions/${existing.id}`, { method: "PATCH", body: JSON.stringify({ title }) })
+            .catch(() => {});
+        }
         window.location.href = `/extract/${existing.id}`;
         return;
-      } catch { /* never processed: upload it */ }
+      }
       form.dataset.checked = "true";
       button.textContent = "Envoi…";
       form.submit();
@@ -206,6 +214,36 @@ for (const form of document.querySelectorAll(".extract-form")) {
     }
     button.disabled = true;
     button.textContent = "Extraction…";
+  });
+}
+
+// Title of an extraction: editable at any time; emptied = default title (first words).
+const titleInput = document.getElementById("extraction-title");
+if (titleInput) {
+  let saved = titleInput.value;
+  const save = async () => {
+    const title = titleInput.value.trim();
+    if (title === saved) return;
+    try {
+      const extraction = await api(`/extractions/${titleInput.dataset.extraction}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      });
+      saved = extraction.custom_title ?? "";
+      titleInput.value = saved;
+      titleInput.placeholder = extraction.title;
+      toast("Titre enregistré");
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+  titleInput.addEventListener("change", save);
+  titleInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") titleInput.blur();
+    if (event.key === "Escape") {
+      titleInput.value = saved;
+      titleInput.blur();
+    }
   });
 }
 

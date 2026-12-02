@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl
 
@@ -76,18 +77,29 @@ class WordActionIn(BaseModel):
     action: WordAction
 
 
+# Optional title; empty or blank = default title (first words of the text).
+Title = Annotated[str | None, Field(max_length=255)]
+
+
 class TextExtractionIn(BaseModel):
     text: str = Field(min_length=1, max_length=500_000)
+    title: Title = None
 
 
 class YoutubeExtractionIn(BaseModel):
     url: HttpUrl
+    title: Title = None
+
+
+class ExtractionTitleIn(BaseModel):
+    title: Title = None
 
 
 class ExtractionOut(ORM):
     id: int
     source_type: SourceType
-    title: str
+    title: str = Field(validation_alias="display_title")  # what to display
+    custom_title: str | None = Field(validation_alias="title")  # set by the user
     status: ExtractionStatus
     error: str | None
     word_count: int

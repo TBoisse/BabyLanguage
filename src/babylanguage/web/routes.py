@@ -218,19 +218,30 @@ async def extract_page(request: Request, db: SessionDep, profile: WebProfile, er
 
 
 @router.post("/extract/text")
-async def extract_text(db: SessionDep, profile: WebProfile, text: Annotated[str, Form()]):
+async def extract_text(
+    db: SessionDep,
+    profile: WebProfile,
+    text: Annotated[str, Form()],
+    title: Annotated[str, Form()] = "",
+):
     if not text.strip():
         return RedirectResponse("/extract", status_code=303)
-    extraction = await extraction_api.create_text_extraction(db, profile, text[:500_000])
+    extraction = await extraction_api.create_text_extraction(db, profile, text[:500_000], title)
     return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
 
 
 @router.post("/extract/youtube")
 async def extract_youtube(
-    db: SessionDep, profile: WebProfile, background: BackgroundTasks, url: Annotated[str, Form()]
+    db: SessionDep,
+    profile: WebProfile,
+    background: BackgroundTasks,
+    url: Annotated[str, Form()],
+    title: Annotated[str, Form()] = "",
 ):
     try:
-        extraction = await extraction_api.create_youtube_extraction(db, profile, url, background)
+        extraction = await extraction_api.create_youtube_extraction(
+            db, profile, url, background, title
+        )
     except HTTPException as exc:
         return RedirectResponse(f"/extract?error={exc.detail}", status_code=303)
     return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
@@ -238,10 +249,16 @@ async def extract_youtube(
 
 @router.post("/extract/video")
 async def extract_video(
-    db: SessionDep, profile: WebProfile, background: BackgroundTasks, file: UploadFile
+    db: SessionDep,
+    profile: WebProfile,
+    background: BackgroundTasks,
+    file: UploadFile,
+    title: Annotated[str, Form()] = "",
 ):
     try:
-        extraction = await extraction_api.create_video_extraction(db, profile, file, background)
+        extraction = await extraction_api.create_video_extraction(
+            db, profile, file, background, title
+        )
     except HTTPException as exc:
         return RedirectResponse(f"/extract?error={exc.detail}", status_code=303)
     return RedirectResponse(f"/extract/{extraction.id}", status_code=303)

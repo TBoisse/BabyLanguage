@@ -1,11 +1,13 @@
 import asyncio
+from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, UploadFile, status
 from sqlalchemy import select
 
 from babylanguage.api.schemas import (
     ExtractionDetailOut,
     ExtractionOut,
+    ExtractionTitleIn,
     TextExtractionIn,
     YoutubeExtractionIn,
 )
@@ -20,9 +22,22 @@ from babylanguage.services.extraction import run_extraction
 router = APIRouter(tags=["extraction"])
 
 
-def _title_from_text(text: str) -> str:
-    first = " ".join(text.split())
-    return first[:80] + ("…" if len(first) > 80 else "")
+def clean_title(title: str | None) -> str | None:
+    """Title typed by the user; empty = default title (see `Extraction.display_title`)."""
+    title = " ".join((title or "").split())[:255]
+    return title or None
+
+
+async def set_title(db: SessionDep, extraction: Extraction, title: str | None) -> Extraction:
+    extraction.title = clean_title(title)
+    await db.commit()
+    return extraction
+
+
+async def _reuse(db: SessionDep, extraction: Extraction, title: str | None) -> Extraction:
+    """Source already processed: the existing extraction is returned, renamed if a title
+    was given."""
+    return await set_title(db, extraction, title) if clean_title(title) else extraction
 
 
 async def _create(db: SessionDep, profile: Profile, **fields) -> Extraction:
@@ -43,10 +58,12 @@ async def extraction_detail(db: SessionDep, profile: Profile, extraction: Extrac
     }
 
 
-async def create_text_extraction(db: SessionDep, profile: Profile, text: str) -> Extraction:
+async def create_text_extraction(
+    db: SessionDep, profile: Profile, text: str, title: str | None = None
+) -> Extraction:
     """A text is processed right away (a few seconds at most)."""
     extraction = await _create(
-        db, profile, source_type=SourceType.TEXT, title=_title_from_text(text), source_text=text
+        db, profile, source_type=SourceType.TEXT, title=clean_title(title), source_text=text
     )
     await run_extraction(extraction.id)
     await db.refresh(extraction)
@@ -68,7 +85,11 @@ async def find_done_extraction(db: SessionDep, profile: Profile, *conditions) ->
 
 
 async def create_youtube_extraction(
-    db: SessionDep, profile: Profile, url: str, background: BackgroundTasks
+    db: SessionDep,
+    profile: Profile,
+    url: str,
+    background: BackgroundTasks,
+    title: str | None = None,
 ) -> Extraction:
     try:
         video_id = youtube_video_id(url)
@@ -76,9 +97,13 @@ async def create_youtube_extraction(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
     canonical = f"https://www.youtube.com/watch?v={video_id}"
     if existing := await find_done_extraction(db, profile, Extraction.source_url == canonical):
-        return existing
+        return await _reuse(db, existing, title)
     extraction = await _create(
-        db, profile, source_type=SourceType.YOUTUBE, title=canonical, source_url=canonical
+        db,
+        profile,
+        source_type=SourceType.YOUTUBE,
+        title=clean_title(title),
+        source_url=canonical,
     )
     background.add_task(run_extraction, extraction.id)
     return extraction
@@ -91,7 +116,11 @@ async def find_video(db: SessionDep, profile: Profile, name: str, size: int) -> 
 
 
 async def create_video_extraction(
-    db: SessionDep, profile: Profile, file: UploadFile, background: BackgroundTasks
+    db: SessionDep,
+    profile: Profile,
+    file: UploadFile,
+    background: BackgroundTasks,
+    title: str | None = None,
 ) -> Extraction:
     """The video is written to a temporary file, deleted after transcription."""
     name = (file.filename or "vidéo")[:255]
@@ -102,12 +131,12 @@ async def create_video_extraction(
     existing = await find_done_extraction(db, profile, Extraction.file_sha256 == saved.sha256)
     if existing:
         uploads.discard(saved.path)
-        return existing
+        return await _reuse(db, existing, title)
     extraction = await _create(
         db,
         profile,
         source_type=SourceType.VIDEO,
-        title=name,
+        title=clean_title(title),
         file_name=name,
         file_size=saved.size,
         file_sha256=saved.sha256,
@@ -124,7 +153,7 @@ async def post_text(
     profile_id: int, data: TextExtractionIn, db: SessionDep, account: CurrentAccount
 ):
     profile = await get_owned_profile(db, account, profile_id)
-    extraction = await create_text_extraction(db, profile, data.text)
+    extraction = await create_text_extraction(db, profile, data.text, data.title)
     return await extraction_detail(db, profile, extraction)
 
 
@@ -139,7 +168,7 @@ async def post_youtube(
     account: CurrentAccount,
 ):
     profile = await get_owned_profile(db, account, profile_id)
-    return await create_youtube_extraction(db, profile, str(data.url), background)
+    return await create_youtube_extraction(db, profile, str(data.url), background, data.title)
 
 
 @router.post(
@@ -151,9 +180,10 @@ async def post_video(
     background: BackgroundTasks,
     db: SessionDep,
     account: CurrentAccount,
+    title: Annotated[str | None, Form(max_length=255)] = None,
 ):
     profile = await get_owned_profile(db, account, profile_id)
-    return await create_video_extraction(db, profile, file, background)
+    return await create_video_extraction(db, profile, file, background, title)
 
 
 @router.get("/profiles/{profile_id}/extractions/video", response_model=ExtractionOut)
@@ -194,3 +224,12 @@ async def get_owned_extraction(
 async def get_extraction(extraction_id: int, db: SessionDep, account: CurrentAccount):
     profile, extraction = await get_owned_extraction(db, account, extraction_id)
     return await extraction_detail(db, profile, extraction)
+
+
+@router.patch("/extractions/{extraction_id}", response_model=ExtractionOut)
+async def patch_extraction(
+    extraction_id: int, data: ExtractionTitleIn, db: SessionDep, account: CurrentAccount
+):
+    """Renames an extraction at any time; an empty title goes back to the default one."""
+    _, extraction = await get_owned_extraction(db, account, extraction_id)
+    return await set_title(db, extraction, data.title)

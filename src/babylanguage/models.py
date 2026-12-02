@@ -174,7 +174,7 @@ class Extraction(Base):
         ForeignKey("profiles.id", ondelete="CASCADE"), index=True
     )
     source_type: Mapped[SourceType] = mapped_column(_enum(SourceType, "source_type"))
-    title: Mapped[str] = mapped_column(String(255))  # text excerpt, URL or file name
+    title: Mapped[str | None] = mapped_column(String(255))  # set by the user, see `display_title`
     source_text: Mapped[str | None] = mapped_column(Text)  # provided text or transcript
     # Annotated text: [[text, lemma_id | None], …] (None = not a vocabulary word).
     segments: Mapped[list | None] = mapped_column(JSONB)
@@ -192,6 +192,28 @@ class Extraction(Base):
     word_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def display_title(self) -> str:
+        """Title chosen by the user, otherwise the first words of the text or transcript,
+        otherwise (video not transcribed yet) the file name or the URL."""
+        if self.title:
+            return self.title
+        if self.source_text and (excerpt := text_excerpt(self.source_text)):
+            return excerpt
+        return self.file_name or self.source_url or ""
+
+
+DEFAULT_TITLE_WORDS = 10
+_DEFAULT_TITLE_CHARS = 80  # languages without spaces (Japanese): a "word" can be a sentence
+
+
+def text_excerpt(text: str) -> str:
+    """First `DEFAULT_TITLE_WORDS` words of a text, "…" when it is longer."""
+    words = text.split()
+    excerpt = " ".join(words[:DEFAULT_TITLE_WORDS])
+    cut = len(words) > DEFAULT_TITLE_WORDS or len(excerpt) > _DEFAULT_TITLE_CHARS
+    return excerpt[:_DEFAULT_TITLE_CHARS].rstrip() + ("…" if cut else "")
 
 
 class ExtractionWord(Base):
@@ -274,3 +296,14 @@ class DictionaryTerm(Base):
     term: Mapped[str] = mapped_column(String(128))  # normalised form used for lookups
     display: Mapped[str] = mapped_column(String(128))  # displayed form (stress marks…)
     position: Mapped[int] = mapped_column(Integer)
+
+
+class PlaceName(Base):
+    """City or country name in a language (gazetteer built from Wiktionary categories by the
+    `dictionary` command): such proper nouns are counted as vocabulary words."""
+
+    __tablename__ = "place_names"
+
+    language_code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)  # `normalize` form
+    lemma: Mapped[str] = mapped_column(String(128))  # stored base form ("Moscú", "Москва")

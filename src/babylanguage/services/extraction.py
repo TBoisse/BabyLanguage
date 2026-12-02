@@ -17,6 +17,7 @@ from babylanguage.nlp.detection import WrongLanguageError
 from babylanguage.nlp.pipeline import ExtractionResult, extract_words
 from babylanguage.services import dictionary, uploads
 from babylanguage.services.lemmas import upsert_lemmas
+from babylanguage.services.places import place_names
 from babylanguage.services.vocabulary import record_encounters
 
 log = logging.getLogger(__name__)
@@ -35,11 +36,13 @@ def _source_text(extraction: Extraction, profile: Profile) -> str:
             return media.transcribe(path)
 
 
-def _process(extraction: Extraction, profile: Profile) -> tuple[str, ExtractionResult]:
+def _process(
+    extraction: Extraction, profile: Profile, places: dict[str, str]
+) -> tuple[str, ExtractionResult]:
     text = _source_text(extraction, profile)
     if not text.strip():
         raise media.MediaError("Aucun texte trouvé dans la source")
-    return text, extract_words(text, profile.source_lang, profile.target_lang)
+    return text, extract_words(text, profile.source_lang, profile.target_lang, places)
 
 
 async def run_extraction(extraction_id: int) -> None:
@@ -54,7 +57,8 @@ async def run_extraction(extraction_id: int) -> None:
         await db.commit()
 
         try:
-            text, result = await asyncio.to_thread(_process, extraction, profile)
+            places = await place_names(db, profile.source_lang)
+            text, result = await asyncio.to_thread(_process, extraction, profile, places)
             extraction.source_text = text  # transcript for videos
             await _save_result(db, extraction, profile, result)
         except WrongLanguageError as exc:

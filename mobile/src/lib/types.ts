@@ -41,7 +41,8 @@ export type ExtractionStatus = "pending" | "processing" | "done" | "failed";
 export interface Extraction {
   id: number;
   source_type: "text" | "youtube" | "video";
-  title: string;
+  title: string; // displayed title: custom one, otherwise the first words of the text
+  custom_title: string | null;
   status: ExtractionStatus;
   error: string | null;
   word_count: number;

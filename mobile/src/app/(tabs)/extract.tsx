@@ -20,6 +20,7 @@ export default function ExtractScreen() {
   const [mode, setMode] = useState<Mode>("text");
   const [text, setText] = useState("");
   const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<Extraction[]>([]);
@@ -37,6 +38,7 @@ export default function ExtractScreen() {
     setError(null);
     try {
       const extraction = await action();
+      setTitle("");
       router.push(`/extraction/${extraction.id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -46,11 +48,15 @@ export default function ExtractScreen() {
   };
 
   const extractText = () =>
-    run("Extraction…", () => api<Extraction>(`/profiles/${profile.id}/extractions/text`, { body: { text } }));
+    run("Extraction…", () =>
+      api<Extraction>(`/profiles/${profile.id}/extractions/text`, { body: { text, title: title.trim() || null } }),
+    );
 
   const extractYoutube = () =>
     run("Extraction…", () =>
-      api<Extraction>(`/profiles/${profile.id}/extractions/youtube`, { body: { url: url.trim() } }),
+      api<Extraction>(`/profiles/${profile.id}/extractions/youtube`, {
+        body: { url: url.trim(), title: title.trim() || null },
+      }),
     );
 
   const extractVideo = async () => {
@@ -61,13 +67,20 @@ export default function ExtractScreen() {
       // Already processed (same name, same size): open the result without uploading again.
       if (asset.size) {
         const params = new URLSearchParams({ name: asset.name, size: String(asset.size) });
+        let existing: Extraction | null = null;
         try {
-          return await api<Extraction>(`/profiles/${profile.id}/extractions/video?${params}`);
+          existing = await api<Extraction>(`/profiles/${profile.id}/extractions/video?${params}`);
         } catch (e) {
           if (!(e instanceof ApiError && e.status === 404)) throw e;
         }
+        if (existing) {
+          return title.trim()
+            ? api<Extraction>(`/extractions/${existing.id}`, { method: "PATCH", body: { title: title.trim() } })
+            : existing;
+        }
       }
       const form = new FormData();
+      if (title.trim()) form.append("title", title.trim());
       if (Platform.OS === "web" && asset.file) {
         form.append("file", asset.file);
       } else {
@@ -89,6 +102,7 @@ export default function ExtractScreen() {
           <Chip key={m} label={SOURCE_LABELS[m]} active={mode === m} onPress={() => setMode(m)} />
         ))}
       </View>
+      <Input value={title} onChangeText={setTitle} placeholder="Titre (facultatif)" maxLength={255} />
       {mode === "text" ? (
         <>
           <Input

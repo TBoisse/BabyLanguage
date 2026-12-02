@@ -4,7 +4,7 @@
 {% block content %}
 <div class="mb-4 flex items-center gap-3">
   <a href="/extract" class="text-neutral-500 hover:text-neutral-100" aria-label="Retour">←</a>
-  <p class="min-w-0 flex-1 truncate text-sm text-neutral-400">{{ extraction.title }}</p>
+  <input id="extraction-title" data-extraction="{{ extraction.id }}" value="{{ extraction.title or '' }}" placeholder="{{ extraction.display_title }}" maxlength="255" aria-label="Titre" class="min-w-0 flex-1 truncate border-transparent bg-transparent px-2 py-1 text-sm text-neutral-300 placeholder:text-neutral-400 hover:border-line focus:border-accent">
   {% if extraction.status.value == "done" %}<span class="text-sm text-neutral-500">{{ extraction.word_count }} mots</span>{% endif %}
 </div>
 

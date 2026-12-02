@@ -169,3 +169,52 @@ def test_short_sentences_stay_in_source(code, text):
 def test_short_foreign_text_rejected():
     with pytest.raises(WrongLanguageError):
         extract("Thank you. See you soon.", "fr")
+
+
+def _place_words(text, code, places):
+    from babylanguage.nlp.normalize import normalize
+    from babylanguage.nlp.pipeline import extract_words
+
+    gazetteer = {normalize(p, code): p for p in places}
+    result = extract_words(text, code, "fr", gazetteer)
+    assert "".join(s.text for s in result.segments) == text
+    return {s.text: s.lemma for s in result.segments if s.pos == "PROPN" and s.lemma}, result
+
+
+def test_places_counted_as_words():
+    found, result = _place_words(
+        "Dostoievski nació en Moscú y vivió en San Petersburgo. Luego viajó a Estados Unidos "
+        "con Ana, y volvió a Moscú.",
+        "es",
+        ["Moscú", "San Petersburgo", "Estados Unidos", "Ana"],
+    )
+    assert found == {
+        "Moscú": "Moscú",
+        "San Petersburgo": "San Petersburgo",
+        "Estados Unidos": "Estados Unidos",
+        "Ana": "Ana",
+    }
+    assert result.counts["Moscú"] == 2
+    assert "Dostoievski" not in result.counts  # other proper nouns: still neutral
+
+
+def test_places_inflected_and_without_case():
+    found, _ = _place_words(
+        "Достоевский родился в Москве и жил в Санкт-Петербурге.",
+        "ru",
+        ["Москва", "Санкт-Петербург"],
+    )
+    assert found == {"Москве": "Москва", "Санкт-Петербурге": "Санкт-Петербург"}
+    found, _ = _place_words("ドストエフスキーはモスクワで生まれた。", "ja", ["モスクワ"])
+    assert found == {"モスクワ": "モスクワ"}
+
+
+def test_places_need_a_capitalised_proper_noun():
+    found, result = _place_words(
+        "Nice to meet you, my friend. I really love this nice city of Nice in France.",
+        "en",
+        ["Nice", "France"],
+    )
+    assert found == {"Nice": "Nice", "France": "France"}
+    assert result.counts["Nice"] == 1
+    assert result.counts["nice"] == 2  # the adjective, also at the start of a sentence
