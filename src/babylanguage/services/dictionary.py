@@ -37,6 +37,9 @@ log = logging.getLogger(__name__)
 
 KAIKKI_URL = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz"
 MAX_TRANSLATIONS = 3
+# A word only translated inside a fixed phrase (acerca de, debido a, depender de): the phrase
+# translation is used when no direct sense has one.
+_PHRASE_PARTICLES = ("de", "a", "en", "con", "por", "que", "se")
 _CODE_ALIASES = {"no": "nb"}  # old "Norwegian" tables without the bokmål distinction
 _POS = {"NOUN": "noun", "VERB": "verb", "ADJ": "adj", "ADV": "adv", "PROPN": "name"}
 # Translations tagged like this in Wiktionary: not something to show a learner.
@@ -252,8 +255,12 @@ async def translate(
 ) -> dict[int, str]:
     """Translations of lemmas (id, text, universal POS) from `language` into `target`."""
     by_term: dict[str, list[tuple[int, str]]] = {}
+    phrases: dict[str, list[tuple[int, str]]] = {}
     for lemma_id, lemma_text, pos in lemmas:
-        by_term.setdefault(normalize(lemma_text, language), []).append((lemma_id, pos))
+        term = normalize(lemma_text, language)
+        by_term.setdefault(term, []).append((lemma_id, pos))
+        for particle in _PHRASE_PARTICLES:
+            phrases.setdefault(f"{term} {particle}", []).append((lemma_id, pos))
     if not by_term:
         return {}
 
@@ -261,24 +268,30 @@ async def translate(
         select(DictionaryTerm.term, DictionarySense.id, DictionarySense.weight)
         .add_columns(DictionarySense.pos, DictionarySense.en_word)
         .join(DictionarySense, DictionarySense.id == DictionaryTerm.sense_id)
-        .where(DictionaryTerm.lang == language, DictionaryTerm.term.in_(list(by_term)))
+        .where(
+            DictionaryTerm.lang == language,
+            DictionaryTerm.term.in_([*by_term, *phrases]),
+        )
     )
-    candidates: dict[int, list[tuple[float, int, str]]] = {}
+    # lemma id -> ([direct senses], [phrase senses]), each (score, sense id, English word)
+    candidates: dict[int, tuple[list, list]] = {}
     for term, sense_id, weight, sense_pos, en_word in rows.tuples():
-        for lemma_id, pos in by_term[term]:
+        phrase = term not in by_term
+        for lemma_id, pos in (phrases if phrase else by_term)[term]:
             score = weight + (3.0 if _POS.get(pos) == sense_pos else 0.0)
-            candidates.setdefault(lemma_id, []).append((score, sense_id, en_word))
-    for senses in candidates.values():
-        senses.sort(key=lambda s: -s[0])
-        del senses[6:]
+            candidates.setdefault(lemma_id, ([], []))[phrase].append((score, sense_id, en_word))
+    for groups in candidates.values():
+        for senses in groups:
+            senses.sort(key=lambda s: -s[0])
+            del senses[6:]
 
     displays: dict[int, list[str]] = {}
     if target == "en":
-        for senses in candidates.values():
-            for _, sense_id, en_word in senses:
+        for groups in candidates.values():
+            for _, sense_id, en_word in chain(*groups):
                 displays.setdefault(sense_id, [en_word])
     else:
-        sense_ids = {s[1] for senses in candidates.values() for s in senses}
+        sense_ids = {s[1] for groups in candidates.values() for s in chain(*groups)}
         for chunk in batched(sense_ids, 5000):
             rows = await db.execute(
                 select(DictionaryTerm.sense_id, DictionaryTerm.display)
@@ -290,14 +303,17 @@ async def translate(
                     displays[sense_id].append(display)
 
     result: dict[int, str] = {}
-    for lemma_id, senses in candidates.items():
-        chosen: list[str] = []
-        for _, sense_id, _ in senses:
-            for display in displays.get(sense_id, []):
-                if display.casefold() not in {c.casefold() for c in chosen}:
-                    chosen.append(display)
-        if chosen:
-            result[lemma_id] = ", ".join(chosen[:MAX_TRANSLATIONS])[:255]
+    for lemma_id, groups in candidates.items():
+        # Phrase senses only when no direct sense is translated (acerca -> "à propos de").
+        for senses in groups:
+            chosen: list[str] = []
+            for _, sense_id, _ in senses:
+                for display in displays.get(sense_id, []):
+                    if display.casefold() not in {c.casefold() for c in chosen}:
+                        chosen.append(display)
+            if chosen:
+                result[lemma_id] = ", ".join(chosen[:MAX_TRANSLATIONS])[:255]
+                break
     return result
 
 

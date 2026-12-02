@@ -22,6 +22,7 @@ from wordfreq import get_frequency_dict, word_frequency
 from babylanguage.languages import get_language
 from babylanguage.nlp import japanese, spanish
 from babylanguage.nlp.detection import language_spans
+from babylanguage.nlp.lexicon import Lexicon
 from babylanguage.nlp.normalize import normalize
 from babylanguage.nlp.rules import RuleContext, Word, apply_rules
 
@@ -115,26 +116,37 @@ def _chunks(text: str) -> Iterator[str]:
         yield buffer
 
 
-def _token_analyses(tokens: list, code: str, nlp: SpacyLanguage) -> list[tuple[str, str]]:
+def _token_analyses(
+    tokens: list, code: str, nlp: SpacyLanguage, lexicon: Lexicon | None = None
+) -> list[tuple[str, str]]:
     """(lemma, part of speech) of each token, with the per-language corrections that must
     happen before grouping (a corrected auxiliary must still be grouped with its verb)."""
     analyses = [(t.lemma_ or t.text, t.pos_) for t in tokens]
     if code == "es":
+        frequency = lambda w: zipf(w, code)  # noqa: E731
+        # A single word (frequency list): no context, the tagger guesses.
+        isolated = sum(not t.is_space and not t.is_punct for t in tokens) == 1
         for i, token in enumerate(tokens):
-            lemma = spanish.vosotros_lemma(token, nlp, lambda w: zipf(w, code))
+            lemma = spanish.vosotros_lemma(token, nlp, frequency)
             if lemma is not None:
                 pos = "AUX" if lemma in spanish.AUXILIARIES else "VERB"
                 analyses[i] = (lemma, pos)
+            lemma, pos = analyses[i]
+            fixed = spanish.corrected_lemma(
+                token.text, lemma, pos, nlp, frequency, isolated=isolated, lexicon=lexicon
+            )
+            # No valid lemma: not a vocabulary word (dropped by `keep_content_words`).
+            analyses[i] = (fixed, pos) if fixed is not None else (lemma, "X")
     return analyses
 
 
-def _spacy_units(text: str, code: str) -> Iterator[Unit]:
+def _spacy_units(text: str, code: str, lexicon: Lexicon | None = None) -> Iterator[Unit]:
     """Same idea as for Japanese: auxiliaries right before a verb form a single unit with
     the verb ("a mangé", "has been eating", "έχω φάει")."""
     nlp = get_nlp(code)
     for doc in nlp.pipe(_chunks(text), batch_size=16):
         tokens = list(doc)
-        analyses = _token_analyses(tokens, code, nlp)
+        analyses = _token_analyses(tokens, code, nlp, lexicon)
         pos = [p for _lemma, p in analyses]
         i = 0
         while i < len(tokens):
@@ -161,12 +173,12 @@ def _spacy_units(text: str, code: str) -> Iterator[Unit]:
             i = end + 1
 
 
-def units(text: str, code: str) -> Iterator[Unit]:
+def units(text: str, code: str, lexicon: Lexicon | None = None) -> Iterator[Unit]:
     if code == "ja":
         for u in japanese.units(text):
             yield Unit(u.text, u.lemma, u.pos)
     else:
-        yield from _spacy_units(text, code)
+        yield from _spacy_units(text, code, lexicon)
 
 
 def _capitalised(text: str) -> bool:
@@ -204,11 +216,16 @@ def _match_place(
 
 
 def analyze(
-    text: str, source: str, target: str, places: Mapping[str, str] | None = None
+    text: str,
+    source: str,
+    target: str,
+    places: Mapping[str, str] | None = None,
+    lexicon: Lexicon | None = None,
 ) -> ExtractionResult:
     """Raises WrongLanguageError when the text is not mostly in the source language.
     Passages in another language become neutral segments. `places` ({normalised key:
-    lemma}, see `services.places`): cities and countries counted as words."""
+    lemma}, see `services.places`): cities and countries counted as words. `lexicon`: words
+    of the dictionary (see `services.lexicon`), used by the lemma corrections."""
     ctx = RuleContext(source, target)
     result = ExtractionResult()
     prev: Unit | None = None
@@ -217,7 +234,7 @@ def analyze(
         if not in_source:
             result.segments.append(Segment(part))
             continue
-        found = list(units(part, source))
+        found = list(units(part, source, lexicon))
         i = 0
         while i < len(found):
             unit = found[i]
@@ -257,14 +274,20 @@ def analyze(
 
 
 def extract_words(
-    text: str, source: str, target: str, places: Mapping[str, str] | None = None
+    text: str,
+    source: str,
+    target: str,
+    places: Mapping[str, str] | None = None,
+    lexicon: Lexicon | None = None,
 ) -> ExtractionResult:
-    return analyze(text, source, target, places)
+    return analyze(text, source, target, places, lexicon)
 
 
-def analyze_form(form: str, code: str, ctx: RuleContext) -> Word | None:
+def analyze_form(
+    form: str, code: str, ctx: RuleContext, lexicon: Lexicon | None = None
+) -> Word | None:
     """Analysis of an isolated form (frequency seed): a single word is expected."""
-    found = [u for u in units(form, code) if u.pos not in ("SPACE", "PUNCT")]
+    found = [u for u in units(form, code, lexicon) if u.pos not in ("SPACE", "PUNCT")]
     if len(found) != 1 or found[0].lemma is None:
         return None
     unit = found[0]

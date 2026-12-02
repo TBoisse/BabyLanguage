@@ -236,3 +236,124 @@ def test_join_sentence_lines():
         == "今日はいい天気です。\n明日も"
     )
     assert join_sentence_lines("mot  \n  suivant", "fr") == "mot suivant"
+
+
+def _seed_word(form, code="es"):
+    from babylanguage.nlp.pipeline import analyze_form
+    from babylanguage.nlp.rules import RuleContext
+
+    word = analyze_form(form, code, RuleContext(code, ""))
+    return word and word.lemma
+
+
+@pytest.mark.parametrize(
+    ("form", "lemma"),
+    [
+        # Enclitic pronouns lemmatised with the verb ("hacer él").
+        ("hacerlo", "hacer"),
+        ("haciéndolo", "hacer"),
+        ("dárselo", "dar"),
+        ("juntarse", "juntar"),  # missing from spaCy's verb index
+        ("reírse", "reír"),
+        ("dime", "decir"),
+        ("vete", "ir"),
+        ("créeme", "creer"),
+        ("cuéntanos", "contar"),
+        # Conjugated forms left as they are by spaCy when isolated.
+        ("estás", "estar"),
+        ("tengas", "tener"),
+        ("vengas", "venir"),
+        ("cueste", "costar"),
+        ("dijiste", "decir"),
+        # Apocopes, nouns taken for plurals, fixed phrases.
+        ("buen", "bueno"),
+        ("buenas", "bueno"),
+        ("gran", "grande"),
+        ("dios", "dios"),
+        ("vacaciones", "vacaciones"),
+        ("través", None),
+    ],
+)
+def test_spanish_lemma_corrections(form, lemma):
+    assert _seed_word(form) == lemma
+
+
+@pytest.mark.parametrize(
+    "form", ["sudeste", "paralela", "piquete", "sal", "masacres", "acorde", "pésame", "regio"]
+)
+def test_spanish_lookalikes_not_turned_into_verbs(form):
+    # Nouns/adjectives that look like conjugated verbs or verbs with enclitics.
+    assert _seed_word(form) not in {
+        "sudar",
+        "parar",
+        "parir",
+        "picar",
+        "salir",
+        "masacrar",
+        "acordar",
+        "pesar",
+        "regir",
+    }
+
+
+def test_spanish_corrections_in_running_text():
+    result = extract(
+        "Quiero hacerlo con un buen amigo. ¿Cómo estás? Pasamos a través del parque.", "es"
+    )
+    assert {"hacer", "bueno", "estar", "parque"} <= set(result.counts)
+    assert not {"hacer él", "buen", "través"} & set(result.counts)
+
+
+def _lexicon():
+    from babylanguage.nlp.lexicon import Lexicon
+
+    words = {
+        "día", "así", "dólar", "también", "campana", "campaña", "ano", "año", "terraza",
+        "señorita", "medida", "plasma", "atreverse", "dejar", "andar", "cuidar", "digno",
+        "paralelo", "arreglo", "arreglar", "acabar", "mar", "alquiler", "alquilar",
+    }  # fmt: skip
+    verbs = {"atreverse", "dejar", "andar", "cuidar", "arreglar", "acabar", "alquilar"}
+    return Lexicon(frozenset(words), frozenset(verbs), frozenset({"digno", "paralelo"}))
+
+
+def _seed_lex(form):
+    from babylanguage.nlp.pipeline import analyze_form
+    from babylanguage.nlp.rules import RuleContext
+
+    word = analyze_form(form, "es", RuleContext("es", ""), _lexicon())
+    return word and word.lemma
+
+
+@pytest.mark.parametrize(
+    ("form", "lemma"),
+    [
+        # Missing accents, only towards a dictionary word.
+        ("dia", "día"),
+        ("dias", "día"),
+        ("asi", "así"),
+        ("dolares", "dólar"),
+        ("tambien", "también"),
+        ("campana", "campana"),  # a word of its own, not campaña
+        # Invented lemmas: the word itself when it is one, otherwise dropped.
+        ("terraza", "terraza"),
+        ("señorita", "señorita"),
+        ("christian", None),
+        ("maría", None),
+        # Verbs the dictionary knows but spaCy's index does not; voseo imperatives.
+        ("atreve", "atrever"),
+        ("dejalo", "dejar"),
+        ("cuidate", "cuidar"),
+        ("arregla", "arreglar"),  # not the noun arreglo
+        # Feminine adjectives taken for verbs; nouns ending like infinitives are not verbs.
+        ("digna", "digno"),
+        ("paralela", "paralelo"),
+        ("medida", "medida"),
+        ("alquila", "alquilar"),  # alquiler is a noun
+        # Pronouns and forms of "ser".
+        ("vos", None),
+        ("contigo", None),
+        ("sea", None),
+    ],
+)
+def test_spanish_corrections_with_lexicon(form, lemma):
+    assert _seed_lex(form) == lemma

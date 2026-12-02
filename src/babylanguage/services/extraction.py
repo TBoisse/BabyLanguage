@@ -28,6 +28,7 @@ from babylanguage.nlp.detection import WrongLanguageError, join_sentence_lines
 from babylanguage.nlp.pipeline import ExtractionResult, extract_words
 from babylanguage.services import dictionary, uploads
 from babylanguage.services.lemmas import upsert_lemmas
+from babylanguage.services.lexicon import known_words
 from babylanguage.services.places import place_names
 from babylanguage.services.vocabulary import record_encounters
 
@@ -50,14 +51,14 @@ def _source_text(extraction: Extraction, profile: Profile) -> str:
 
 
 def _process(
-    extraction: Extraction, profile: Profile, places: dict[str, str]
+    extraction: Extraction, profile: Profile, places: dict[str, str], lexicon: frozenset[str]
 ) -> tuple[str, ExtractionResult]:
     text = _source_text(extraction, profile)
     if not text.strip():
         raise media.MediaError("Aucun texte trouvé dans la source")
     # Stored and displayed as analysed: sentences cut by a line break are put back together.
     text = join_sentence_lines(text, profile.source_lang)
-    return text, extract_words(text, profile.source_lang, profile.target_lang, places)
+    return text, extract_words(text, profile.source_lang, profile.target_lang, places, lexicon)
 
 
 async def run_extraction(extraction_id: int) -> None:
@@ -73,7 +74,8 @@ async def run_extraction(extraction_id: int) -> None:
 
         try:
             places = await place_names(db, profile.source_lang)
-            text, result = await asyncio.to_thread(_process, extraction, profile, places)
+            lexicon = await known_words(db, profile.source_lang)
+            text, result = await asyncio.to_thread(_process, extraction, profile, places, lexicon)
             extraction.source_text = text  # transcript for videos
             await _save_result(db, extraction, profile, result)
         except WrongLanguageError as exc:
