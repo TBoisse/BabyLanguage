@@ -59,20 +59,39 @@
     @apply bg-neutral-500/10 opacity-40;
   }
 
-  /* Annotated text: same colours; a hidden word is not coloured. */
+  /* Annotated text: same colours, stronger than the rows (single words in running text);
+     a hidden word is not coloured. */
   .word-chip {
     @apply cursor-pointer rounded px-0.5 hover:outline hover:outline-1 hover:outline-neutral-500;
   }
   .word-chip[data-state="seen"] {
-    @apply bg-red-500/25;
+    @apply bg-red-500/45;
   }
   .word-chip[data-state="to_learn"] {
-    @apply bg-orange-500/25;
+    @apply bg-orange-500/45;
   }
   .word-chip[data-state="learning"] {
-    @apply bg-yellow-400/25;
+    @apply bg-yellow-400/40;
   }
   .word-chip[data-state="known"] {
-    @apply bg-accent/20;
+    @apply bg-accent/40;
+  }
+  /* Colours switched off with the toggle above the text. */
+  .annotated-text[data-colors="off"] .word-chip {
+    @apply bg-transparent;
+  }
+
+  .switch {
+    @apply relative h-5 w-9 shrink-0 cursor-pointer rounded-full bg-neutral-700 transition-colors;
+  }
+  .switch::after {
+    @apply absolute top-0.5 left-0.5 size-4 rounded-full bg-neutral-100 transition-transform;
+    content: "";
+  }
+  .switch[aria-checked="true"] {
+    @apply bg-accent;
+  }
+  .switch[aria-checked="true"]::after {
+    @apply translate-x-4;
   }
 }

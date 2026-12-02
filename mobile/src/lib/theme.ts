@@ -24,6 +24,16 @@ export const stateBackground: Record<WordStatus | "hidden", string> = {
   hidden: "rgba(115, 115, 115, 0.1)",
 };
 
+// Annotated text: single words in running text need stronger colours than the rows.
+export const textBackground: Record<WordStatus | "hidden", string> = {
+  unknown: "transparent",
+  seen: "rgba(239, 68, 68, 0.45)",
+  to_learn: "rgba(249, 115, 22, 0.45)",
+  learning: "rgba(250, 204, 21, 0.4)",
+  known: "rgba(34, 197, 94, 0.4)",
+  hidden: "transparent",
+};
+
 export function wordState(word: { status: WordStatus; hidden: boolean }) {
   return word.hidden ? "hidden" : word.status;
 }

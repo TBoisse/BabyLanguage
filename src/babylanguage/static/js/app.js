@@ -217,6 +217,20 @@ for (const form of document.querySelectorAll(".extract-form")) {
   });
 }
 
+// Colours of the annotated text: can be switched off; always on when the page opens.
+const colorsToggle = document.getElementById("colors-toggle");
+const annotated = document.getElementById("annotated-text");
+if (colorsToggle && annotated) {
+  const apply = (on) => {
+    colorsToggle.setAttribute("aria-checked", String(on));
+    annotated.dataset.colors = on ? "on" : "off";
+  };
+  apply(true);
+  colorsToggle.addEventListener("click", () => {
+    apply(colorsToggle.getAttribute("aria-checked") !== "true");
+  });
+}
+
 // Title of an extraction: editable at any time; emptied = default title (first words).
 const titleInput = document.getElementById("extraction-title");
 if (titleInput) {

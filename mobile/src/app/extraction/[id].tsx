@@ -2,13 +2,13 @@
 
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import { Chip, Empty, ErrorText, Loading, Screen, ui } from "@/components/ui";
 import { useWordMenu, WordRow } from "@/components/word";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { colors, stateBackground, wordState } from "@/lib/theme";
+import { colors, textBackground, wordState } from "@/lib/theme";
 import type { ExtractionDetail, Word } from "@/lib/types";
 
 export default function ExtractionScreen() {
@@ -18,6 +18,7 @@ export default function ExtractionScreen() {
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"words" | "text">("words");
   const [title, setTitle] = useState<string | null>(null); // being edited; null = not loaded
+  const [textColors, setTextColors] = useState(true); // always on when the screen opens
 
   // Load, then poll while a video is still being processed in the background.
   useEffect(() => {
@@ -119,12 +120,22 @@ export default function ExtractionScreen() {
             />
           ) : (
             <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+              <View style={styles.toggle}>
+                <Text style={ui.muted}>Couleurs</Text>
+                <Switch
+                  value={textColors}
+                  onValueChange={setTextColors}
+                  trackColor={{ false: colors.line, true: colors.accent }}
+                  thumbColor={colors.text}
+                  accessibilityLabel="Couleurs"
+                />
+              </View>
               <Text style={styles.annotated}>
                 {data.segments.map(([text, lemmaId], i) => {
                   const word = lemmaId !== null ? byId.get(lemmaId) : undefined;
                   if (!word) return text;
                   // A hidden word is not colored in the text.
-                  const background = word.hidden ? "transparent" : stateBackground[wordState(word)];
+                  const background = textColors ? textBackground[wordState(word)] : "transparent";
                   return (
                     <Text key={i} onPress={() => open(word, true)} style={{ backgroundColor: background }}>
                       {text}
@@ -146,5 +157,6 @@ const styles = StyleSheet.create({
   back: { color: colors.muted, fontSize: 20 },
   title: { flex: 1, color: colors.text, fontSize: 13, paddingVertical: 4 },
   tabs: { flexDirection: "row", gap: 6, marginBottom: 12 },
+  toggle: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8, marginBottom: 8 },
   annotated: { color: colors.text, fontSize: 18, lineHeight: 34 },
 });
