@@ -25,6 +25,23 @@ function toast(message) {
   toast.timer = setTimeout(() => el.classList.add("hidden"), 2500);
 }
 
+/* --- Vocabulary: states of the 1000 most frequent words ------------------------------- */
+
+async function refreshCoverage() {
+  const section = document.getElementById("coverage");
+  if (!section || !profileId) return;
+  try {
+    const c = await api(`/profiles/${profileId}/coverage`);
+    const percent = (n) => ((100 * n) / c.total).toFixed(1).replace(".", ",");
+    section.querySelector('[data-coverage="seen"]').textContent = percent(c.seen);
+    section.querySelector('[data-coverage="studying"]').textContent = percent(c.to_learn + c.learning);
+    section.querySelector('[data-coverage="known"]').textContent = percent(c.known);
+    for (const key of ["seen", "to_learn", "learning", "known"]) {
+      section.querySelector(`[data-coverage-bar="${key}"]`).style.width = `${(100 * c[key]) / c.total}%`;
+    }
+  } catch { /* keep the previous figures */ }
+}
+
 /* --- "⋯" menu of a word row ----------------------------------------------------------- */
 
 const menu = document.getElementById("word-menu");
@@ -95,6 +112,7 @@ document.addEventListener("click", async (event) => {
         body: JSON.stringify({ action }),
       });
       applyWordState(row, word);
+      refreshCoverage();
     } catch (error) {
       applyWordState(row, previous);
       toast(error.message);

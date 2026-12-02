@@ -177,6 +177,7 @@ async def vocabulary_page(
         "vocabulary.html",
         nav="vocabulary",
         profile=profile,
+        coverage=await vocabulary.coverage(db, profile),
         words=words,
         status=status or "",
         q=q or "",

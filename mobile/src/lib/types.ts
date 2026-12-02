@@ -75,3 +75,12 @@ export interface Planning {
   agenda: { day: string; due: number }[];
   summary: { profiles: number; known: number; learning: number; encountered: number };
 }
+
+// States of the 1000 most frequent words (top of the vocabulary).
+export interface Coverage {
+  total: number;
+  seen: number;
+  to_learn: number;
+  learning: number;
+  known: number;
+}

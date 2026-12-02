@@ -210,3 +210,49 @@ async def record_encounters(db: AsyncSession, profile: Profile, counts: dict[int
                 where=ProfileWord.status == WordStatus.UNKNOWN,
             )
         )
+
+
+COVERAGE_TOP = 1000
+
+
+@dataclass(frozen=True, slots=True)
+class Coverage:
+    """States of the most frequent words of the language (top of the vocabulary list)."""
+
+    total: int  # words considered (fewer than COVERAGE_TOP before the seed)
+    seen: int
+    to_learn: int
+    learning: int
+    known: int
+
+    def percent(self, count: int) -> str:
+        """French format with one decimal: "12,5"."""
+        value = 100 * count / self.total if self.total else 0.0
+        return f"{value:.1f}".replace(".", ",")
+
+
+async def coverage(db: AsyncSession, profile: Profile, top: int = COVERAGE_TOP) -> Coverage:
+    """Counts by state among the `top` first words by frequency (same order as the ranks of
+    the list), hidden words included."""
+    first = (
+        select(Lemma.id)
+        .where(Lemma.language_code == profile.source_lang, Lemma.zipf > 0)
+        .order_by(Lemma.zipf.desc(), Lemma.id)
+        .limit(top)
+        .subquery()
+    )
+    total = await db.scalar(select(func.count()).select_from(first)) or 0
+    rows = await db.execute(
+        select(ProfileWord.status, func.count())
+        .join(first, first.c.id == ProfileWord.lemma_id)
+        .where(ProfileWord.profile_id == profile.id)
+        .group_by(ProfileWord.status)
+    )
+    counts = dict(rows.tuples().all())
+    return Coverage(
+        total=total,
+        seen=counts.get(WordStatus.SEEN, 0),
+        to_learn=counts.get(WordStatus.TO_LEARN, 0),
+        learning=counts.get(WordStatus.LEARNING, 0),
+        known=counts.get(WordStatus.KNOWN, 0),
+    )

@@ -2,6 +2,22 @@
 {% from "macros.html" import word_list, icon %}
 {% block title %}Vocabulaire · BabyLanguage{% endblock %}
 {% block content %}
+{% if coverage.total %}
+{% set c = coverage %}
+<section id="coverage" class="mb-3" aria-label="États des {{ c.total }} mots les plus fréquents">
+  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+    <span class="text-red-400"><span class="text-lg font-semibold tabular-nums"><span data-coverage="seen">{{ c.percent(c.seen) }}</span> %</span> vus</span>
+    <span class="text-orange-400"><span class="text-lg font-semibold tabular-nums"><span data-coverage="studying">{{ c.percent(c.to_learn + c.learning) }}</span> %</span> à apprendre + en cours</span>
+    <span class="text-accent"><span class="text-lg font-semibold tabular-nums"><span data-coverage="known">{{ c.percent(c.known) }}</span> %</span> appris</span>
+    <span class="ml-auto text-xs text-neutral-500">{{ c.total }} premiers mots</span>
+  </div>
+  <div class="mt-2 flex h-1.5 overflow-hidden rounded-full bg-neutral-800">
+    {% for key, count, colour in [("seen", c.seen, "bg-red-500"), ("to_learn", c.to_learn, "bg-orange-500"), ("learning", c.learning, "bg-yellow-400"), ("known", c.known, "bg-accent")] %}
+    <div data-coverage-bar="{{ key }}" class="{{ colour }}" style="width: {{ 100 * count / c.total }}%"></div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 <form id="word-filters" method="get" class="sticky top-0 z-10 -mx-4 mb-3 flex flex-col gap-2 bg-primary/95 px-4 pb-2 pt-1 backdrop-blur md:top-[57px] md:-mx-6 md:flex-row md:px-6">
   <label class="relative flex-1">
     <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500">{{ icon("search", "size-4") }}</span>
@@ -9,7 +25,7 @@
   </label>
   <div class="flex gap-1 overflow-x-auto text-sm">
     {% for value, label in [("", "Tous"), ("unknown", "Inconnus"), ("seen", "Vus"), ("to_learn", "À apprendre"), ("learning", "En cours"), ("known", "Appris")] %}
-    <label class="cursor-pointer">
+    <label class="relative cursor-pointer">
       <input type="radio" name="status" value="{{ value }}" class="peer sr-only" {% if status == value %}checked{% endif %}>
       <span class="block whitespace-nowrap rounded-lg border border-line px-3 py-2 text-neutral-400 peer-checked:border-accent peer-checked:text-accent">{{ label }}</span>
     </label>

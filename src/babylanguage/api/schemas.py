@@ -126,6 +126,16 @@ class ExtractionDetailOut(ExtractionOut):
     segments: list[tuple[str, int | None]] | None = None
 
 
+class CoverageOut(ORM):
+    """States of the most frequent words (counts; `total` <= 1000)."""
+
+    total: int
+    seen: int
+    to_learn: int
+    learning: int
+    known: int
+
+
 class StudyCardOut(BaseModel):
     item_id: int
     word: WordOut

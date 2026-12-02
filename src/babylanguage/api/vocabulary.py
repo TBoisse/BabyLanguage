@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 
-from babylanguage.api.schemas import WordActionIn, WordOut
+from babylanguage.api.schemas import CoverageOut, WordActionIn, WordOut
 from babylanguage.db import SessionDep
 from babylanguage.models import Lemma, WordStatus
 from babylanguage.security import CurrentAccount
@@ -33,6 +33,13 @@ async def list_words(
         offset=offset,
         limit=limit,
     )
+
+
+@router.get("/profiles/{profile_id}/coverage", response_model=CoverageOut)
+async def get_coverage(profile_id: int, db: SessionDep, account: CurrentAccount):
+    """States of the 1000 most frequent words (top of the vocabulary)."""
+    profile = await get_owned_profile(db, account, profile_id)
+    return await vocabulary.coverage(db, profile)
 
 
 @router.patch("/profiles/{profile_id}/words/{lemma_id}", response_model=WordOut)
