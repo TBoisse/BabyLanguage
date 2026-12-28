@@ -22,7 +22,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from babylanguage import srs
-from babylanguage.training import ExerciseKind
+from babylanguage.training import ExerciseKind, Level
 
 
 class Base(DeclarativeBase):
@@ -287,6 +287,7 @@ class Program(Base):
         ForeignKey("profiles.id", ondelete="CASCADE"), unique=True
     )
     started_on: Mapped[date] = mapped_column(Date)
+    level: Mapped[Level] = mapped_column(_enum(Level, "program_level"))
 
 
 class ProgramItem(Base):
@@ -303,15 +304,24 @@ class ProgramItem(Base):
         ForeignKey("extractions.id", ondelete="CASCADE"), index=True
     )
     sentence: Mapped[str | None] = mapped_column(Text)  # every other kind
-    # Writing: blanked word (offsets in `sentence`) and its base form, for the hint.
-    gap_start: Mapped[int | None] = mapped_column(Integer)
-    gap_end: Mapped[int | None] = mapped_column(Integer)
-    lemma_id: Mapped[int | None] = mapped_column(
-        ForeignKey("lemmas.id", ondelete="SET NULL"), index=True
-    )
     # Used during the current pass, back to 0 once it is recorded.
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     listens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class ProgramBlank(Base):
+    """Word to find in a sentence (writing), with its base form for the hint."""
+
+    __tablename__ = "program_blanks"
+
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("program_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    start: Mapped[int] = mapped_column(Integer, primary_key=True)  # offsets in the sentence
+    end: Mapped[int] = mapped_column(Integer)
+    lemma_id: Mapped[int | None] = mapped_column(
+        ForeignKey("lemmas.id", ondelete="SET NULL"), index=True
+    )
 
 
 class ProgramPass(Base):

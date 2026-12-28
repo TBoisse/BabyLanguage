@@ -8,7 +8,7 @@ from difflib import SequenceMatcher
 from babylanguage.nlp import japanese
 from babylanguage.nlp.detection import sentences
 from babylanguage.nlp.normalize import normalize
-from babylanguage.training import MAX_SENTENCE_WORDS, MIN_SENTENCE_WORDS
+from babylanguage.training import MAX_SENTENCE_WORDS, MIN_BLANKS, MIN_SENTENCE_WORDS
 
 _MAX_CHARS = 150  # cheap filter before counting words
 _WORD = re.compile(r"\w+")
@@ -32,6 +32,12 @@ class Gap:
 class Sentence:
     text: str
     gaps: tuple[Gap, ...]
+    words: int
+
+    @property
+    def fillable(self) -> bool:
+        """Enough vocabulary words for a fill-in-the-blanks exercise."""
+        return len(self.gaps) >= MIN_BLANKS
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,10 +96,13 @@ def pick_sentences(segments: list, code: str) -> list[Sentence]:
                 left = len(_SPACES.sub(" ", raw[: word.start - start]))
                 size = len(_SPACES.sub(" ", text[word.start : word.end]))
                 gaps.append(Gap(left, left + size, word.lemma_id))
-        if not gaps or not MIN_SENTENCE_WORDS <= word_count(raw, code) <= MAX_SENTENCE_WORDS:
+        if not gaps:
+            continue
+        length = word_count(raw, code)
+        if not MIN_SENTENCE_WORDS <= length <= MAX_SENTENCE_WORDS:
             continue
         sentence = _SPACES.sub(" ", raw)
-        found.setdefault(sentence.casefold(), Sentence(sentence, tuple(gaps)))
+        found.setdefault(sentence.casefold(), Sentence(sentence, tuple(gaps), length))
     return list(found.values())
 
 
@@ -144,3 +153,22 @@ def correct(expected: str, answer: str, code: str) -> Correction:
     if position < len(expected):
         pieces.append((expected[position:], None))
     return Correction(keys == given, pieces)
+
+
+def correct_blanks(
+    sentence: str, blanks: list[tuple[int, int]], answers: list[str], code: str
+) -> tuple[Correction, list[bool]]:
+    """Correction of the whole sentence, and whether each blank (offsets, in order) is right."""
+    pieces: list[tuple[str, bool | None]] = []
+    found = []
+    position = 0
+    for (start, end), answer in zip(blanks, answers, strict=True):
+        if start > position:
+            pieces.append((sentence[position:start], None))
+        result = correct(sentence[start:end], answer, code)
+        pieces += result.pieces
+        found.append(result.correct)
+        position = end
+    if position < len(sentence):
+        pieces.append((sentence[position:], None))
+    return Correction(all(found), pieces), found

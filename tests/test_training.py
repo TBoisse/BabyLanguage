@@ -3,13 +3,21 @@ from itertools import pairwise
 
 import pytest
 
-from babylanguage.nlp.exercises import Gap, Sentence, correct, masked, pick_sentences, word_count
-from babylanguage.services.program import ProgramError, draw_sentences
+from babylanguage.nlp.exercises import (
+    Gap,
+    Sentence,
+    correct,
+    correct_blanks,
+    masked,
+    pick_sentences,
+    word_count,
+)
+from babylanguage.services.program import ProgramError, draw_blanks, draw_sentences
 from babylanguage.training import (
     DURATION_DAYS,
-    SENTENCES_PER_KIND,
     TARGETS,
     ExerciseKind,
+    Level,
     daily_quota,
 )
 
@@ -26,16 +34,11 @@ def _run(total: int, skipped: set[int] = frozenset()) -> list[int]:
     return per_day
 
 
+@pytest.mark.parametrize("level", Level)
 @pytest.mark.parametrize("kind", ExerciseKind)
-def test_program_is_completed_in_a_month_at_an_even_pace(kind):
-    per_day = _run(TARGETS[kind].total)
-    assert sum(per_day) == TARGETS[kind].total
-    assert max(per_day) - min(per_day) <= 1
-
-
-def test_targets():
-    assert TARGETS[ExerciseKind.READING].total == 50
-    assert all(TARGETS[k].total == 100 for k in ExerciseKind if k != ExerciseKind.READING)
+def test_daily_pace_is_the_one_of_the_level(level, kind):
+    target = TARGETS[level][kind]
+    assert _run(target.total) == [target.per_day] * DURATION_DAYS
 
 
 def test_missed_days_are_spread_over_the_following_ones():
@@ -100,20 +103,46 @@ def test_word_count():
 
 
 def _sentences(prefix: str, n: int) -> list[Sentence]:
-    return [Sentence(f"{prefix}{i}", (Gap(0, 1, i),)) for i in range(n)]
+    return [Sentence(f"{prefix}{i}", (Gap(0, 1, i),), 5) for i in range(n)]
 
 
 def test_draw_is_even_and_without_repetition():
-    drawn = [s.text for s in draw_sentences([_sentences(p, 12) for p in "abcde"])]
-    assert len(drawn) == len(set(drawn)) == SENTENCES_PER_KIND
+    drawn = [s.text for s in draw_sentences([_sentences(p, 12) for p in "abcde"], 20)]
+    assert len(drawn) == len(set(drawn)) == 20
     assert {sum(t[0] == p for t in drawn) for p in "abcde"} == {4}
 
 
 def test_draw_from_a_small_corpus():
     same = _sentences("a", 20)
-    assert len({s.text for s in draw_sentences([same, same, [], [], []])}) == SENTENCES_PER_KIND
+    assert len({s.text for s in draw_sentences([same, same, []], 20)}) == 20
     with pytest.raises(ProgramError, match="19 phrases"):
-        draw_sentences([_sentences("a", 19)])
+        draw_sentences([_sentences("a", 19)], 20)
+
+
+@pytest.mark.parametrize(
+    ("words", "gaps", "blanks"), [(5, 4, 2), (8, 4, 2), (9, 4, 3), (12, 5, 3), (12, 2, 2)]
+)
+def test_blanks_depend_on_the_length(words, gaps, blanks):
+    sentence = Sentence("x" * gaps, tuple(Gap(i, i + 1, i) for i in range(gaps)), words)
+    assert sentence.fillable
+    drawn = [gap.start for gap in draw_blanks(sentence)]
+    assert len(set(drawn)) == blanks
+    assert drawn == sorted(drawn)
+
+
+def test_correct_blanks():
+    sentence = "Le chien mange une pomme."
+    blanks = [(3, 8), (9, 14)]
+    result, found = correct_blanks(sentence, blanks, ["Chien", "manges"], "fr")
+    assert found == [True, False] and not result.correct
+    assert result.pieces == [
+        ("Le ", None),
+        ("chien", True),
+        (" ", None),
+        ("mange", False),
+        (" une pomme.", None),
+    ]
+    assert correct_blanks(sentence, blanks, ["chien", "mange"], "fr")[0].correct
 
 
 def test_correct_ignores_case_and_punctuation():

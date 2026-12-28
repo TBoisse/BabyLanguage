@@ -6,7 +6,7 @@
   {% if steps %}
   <section>
     {% if program %}
-    <p class="mb-3 text-sm text-neutral-400">{% if day <= duration %}Jour {{ day }} sur {{ duration }}{% else %}Programme de {{ duration }} jours écoulé{% endif %}</p>
+    <p class="mb-3 text-sm text-neutral-400">{% if day <= duration %}Jour {{ day }} sur {{ duration }}{% else %}Programme de {{ duration }} jours écoulé{% endif %} · {{ LEVEL_LABELS[program.level] }}</p>
     {% endif %}
     <ul class="flex flex-col gap-1">
       {% for step in steps %}
@@ -36,13 +36,31 @@
   {% endif %}
 
   {% if choosing %}
-  <form id="program-texts" method="post" action="/learn/program" data-count="{{ text_count }}" class="card">
-    <p>Choisir {{ text_count }} textes pour commencer le programme d'un mois.</p>
+  <form id="program-texts" method="post" action="/learn/program" class="card">
+    {% set min_texts = targets.values() | map(attribute="reading.items") | min %}
+    <fieldset>
+      <legend>Choisir le niveau du programme d'un mois.</legend>
+      <div class="mt-3 flex flex-col">
+        {% for key, label in LEVEL_LABELS.items() %}
+        {% set target = targets[key] %}
+        {% set missing = texts | length < target.reading.items %}
+        <label class="flex items-start gap-3 py-2 {{ 'text-neutral-500' if missing else 'cursor-pointer' }}">
+          <input type="radio" name="level" value="{{ key }}" data-count="{{ target.reading.items }}" class="mt-1 size-4 shrink-0 p-0 accent-accent" {{ "checked" if key == level }} {{ "disabled" if missing }}>
+          <span class="min-w-0 flex-1">
+            <span class="block">{{ label }}</span>
+            <span class="block text-sm {{ 'text-neutral-500' if missing else 'text-neutral-400' }}">Par jour : {{ target.reading.per_day }} texte{{ "s" if target.reading.per_day > 1 }} à lire, {{ target.listening.per_day }} phrases à écouter, {{ target.speaking.per_day }} à dire, {{ target.writing.per_day }} à compléter</span>
+          </span>
+          <span class="shrink-0 text-sm tabular-nums">{{ target.reading.items }} textes</span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
     {% if error %}<p class="mt-2 text-sm text-red-400">{{ error }}</p>{% endif %}
-    {% if texts | length < text_count %}
+    {% if texts | length < min_texts %}
     <p class="mt-2 text-sm text-neutral-400">{{ texts | length }} texte{{ "s" if texts | length > 1 }} analysé{{ "s" if texts | length > 1 }} pour l'instant.</p>
     <a href="/extract" class="btn-accent mt-4">Analyser un texte</a>
     {% else %}
+    <p class="mt-6">Choisir <span id="text-count">{{ targets[level].reading.items }}</span> textes.</p>
     <ul class="mt-3 flex flex-col">
       {% for text in texts %}
       <li>

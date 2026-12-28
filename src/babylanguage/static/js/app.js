@@ -427,13 +427,14 @@ if (study && profileId) {
 
 /* --- Training program ------------------------------------------------------------------ */
 
-// Choice of the texts: exactly N of them.
+// Choice of the texts: exactly as many as the level asks for.
 const programTexts = document.getElementById("program-texts");
 const startProgram = programTexts?.querySelector("button");
 if (startProgram) {
-  const count = Number(programTexts.dataset.count);
   const boxes = [...programTexts.querySelectorAll("input[name=ids]")];
   const refresh = () => {
+    const count = Number(programTexts.querySelector("input[name=level]:checked").dataset.count);
+    document.getElementById("text-count").textContent = count;
     const n = boxes.filter((b) => b.checked).length;
     for (const box of boxes) box.disabled = n >= count && !box.checked;
     startProgram.disabled = n !== count;
@@ -453,6 +454,7 @@ if (exercise && profileId) {
   const record = document.getElementById("record");
   const speak = document.getElementById("speak");
   const form = document.getElementById("answer-form");
+  const inputs = [...(form?.querySelectorAll("input[name=answer]") ?? [])];
   const continueTraining = () => window.location.replace(`/learn/${kind}`);
   const fail = (error) => {
     // Pass already over (other tab, "back" button): go on with the next exercise.
@@ -461,7 +463,7 @@ if (exercise && profileId) {
   };
 
   // The server gives the solution once the pass is over: right answer or no attempt left.
-  const showCorrection = ({ correct, attempts_left: left, pieces, transcript }) => {
+  const showCorrection = ({ correct, attempts_left: left, pieces, blanks = [], transcript }) => {
     const verdict = document.getElementById("correction-verdict");
     verdict.textContent = correct ? "Correct"
       : left ? `À revoir, encore ${left} essai${left > 1 ? "s" : ""}` : "Solution";
@@ -474,11 +476,18 @@ if (exercise && profileId) {
     }));
     document.getElementById("correction-heard").textContent =
       transcript === undefined || correct ? "" : `Entendu : ${transcript || "rien"}`;
+    blanks.forEach((ok, i) => {
+      inputs[i].classList.toggle("text-accent", ok);
+      inputs[i].classList.toggle("text-red-400", !ok);
+      inputs[i].setAttribute("aria-invalid", String(!ok));
+    });
     if (left) {
-      form?.elements.answer.select();
+      const wrong = inputs[Math.max(0, blanks.indexOf(false))]; // none when speaking
+      wrong?.focus();
+      wrong?.select();
       return;
     }
-    if (form) form.elements.answer.disabled = true;
+    for (const input of inputs) input.disabled = true;
     for (const button of [record, speak, document.getElementById("check")]) button?.classList.add("hidden");
     next.classList.remove("hidden");
     next.focus();
@@ -502,15 +511,15 @@ if (exercise && profileId) {
     const button = document.getElementById("check");
     button.disabled = true;
     try {
-      const answer = form.elements.answer.value;
-      showCorrection(await api(`${path}/check`, { method: "POST", body: JSON.stringify({ answer, number: Number(number) }) }));
+      const answers = inputs.map((input) => input.value);
+      showCorrection(await api(`${path}/check`, { method: "POST", body: JSON.stringify({ answers, number: Number(number) }) }));
     } catch (error) {
       fail(error);
     } finally {
       button.disabled = false;
     }
   });
-  if (kind === "writing") form.elements.answer.focus();
+  if (kind === "writing") inputs[0].focus();
 
   // Listening: voice of the browser, nothing to generate or store on the server.
   if (speak) {
@@ -539,7 +548,7 @@ if (exercise && profileId) {
         if (!["canceled", "interrupted"].includes(e.error)) toast("Lecture impossible");
       });
       synthesis.speak(utterance);
-      form.elements.answer.focus();
+      inputs[0].focus();
     });
   }
 

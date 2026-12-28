@@ -28,8 +28,9 @@ from babylanguage.training import (
     DURATION_DAYS,
     MAX_ATTEMPTS,
     MAX_LISTENS,
-    TEXT_COUNT,
+    TARGETS,
     ExerciseKind,
+    Level,
     day_number,
 )
 
@@ -46,6 +47,14 @@ PART_LABELS = {
     ExerciseKind.WRITING.value: "Expression écrite",
 }
 templates.env.globals["PART_LABELS"] = PART_LABELS
+
+# Levels of the training program, from the easiest to the hardest.
+LEVEL_LABELS = {
+    Level.EASY: "Curieux",
+    Level.MEDIUM: "Mordu",
+    Level.HARD: "Fanatique",
+}
+templates.env.globals["LEVEL_LABELS"] = LEVEL_LABELS
 
 router = APIRouter(include_in_schema=False)
 
@@ -353,7 +362,12 @@ async def training_steps(db: SessionDep, profile: Profile, today: date) -> list[
 
 @router.get("/learn")
 async def learn_page(
-    request: Request, db: SessionDep, account: WebAccount, profile: WebProfile, error: str = ""
+    request: Request,
+    db: SessionDep,
+    account: WebAccount,
+    profile: WebProfile,
+    error: str = "",
+    level: Level = Level.EASY,
 ):
     today = today_for(account)
     program = await programs.get_program(db, profile)
@@ -369,7 +383,8 @@ async def learn_page(
         steps=await training_steps(db, profile, today),
         choosing=choosing,
         texts=await programs.candidates(db, profile) if choosing else [],
-        text_count=TEXT_COUNT,
+        targets=TARGETS,
+        level=level,
         error=error,
     )
 
@@ -379,12 +394,13 @@ async def program_start(
     db: SessionDep,
     account: WebAccount,
     profile: WebProfile,
+    level: Annotated[Level, Form()],
     ids: Annotated[list[int], Form()] = [],  # noqa: B006
 ):
     try:
-        await programs.create_program(db, profile, ids, today_for(account))
+        await programs.create_program(db, profile, level, ids, today_for(account))
     except programs.ProgramError as exc:
-        return RedirectResponse(f"/learn?error={exc}", status_code=303)
+        return RedirectResponse(f"/learn?level={level}&error={exc}", status_code=303)
     return RedirectResponse("/learn", status_code=303)
 
 
@@ -430,8 +446,11 @@ async def exercise_page(
             "segments": detail["segments"] or [],
             "by_id": {w.lemma_id: w for w in detail["words"]},
         }
-    elif item.lemma_id is not None:
-        context = {"hint": await vocabulary.get_word(db, profile, item.lemma_id)}
+    elif kind == ExerciseKind.WRITING:
+        blanks = await programs.get_blanks(db, item)
+        words = await vocabulary.get_words(db, profile, [b.lemma_id for b in blanks if b.lemma_id])
+        translations = [w.translation if (w := words.get(b.lemma_id)) else None for b in blanks]
+        context = {"blanks": blanks, "translations": translations}
     return render(
         request,
         "exercise.html",

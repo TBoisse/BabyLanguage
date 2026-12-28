@@ -8,7 +8,7 @@ from fastapi import APIRouter, Form, HTTPException, Response, UploadFile, status
 from babylanguage.api.schemas import CheckIn, CorrectionOut, ListenOut, PassIn, SpeechOut
 from babylanguage.db import SessionDep
 from babylanguage.models import Account, Profile, ProgramItem
-from babylanguage.nlp.exercises import Correction, correct, masked
+from babylanguage.nlp.exercises import Correction, correct, correct_blanks, masked
 from babylanguage.nlp.media import MediaError, transcribe_speech
 from babylanguage.security import CurrentAccount
 from babylanguage.services import program as programs
@@ -53,13 +53,22 @@ async def _correction(
 async def check(
     profile_id: int, item_id: int, data: CheckIn, db: SessionDep, account: CurrentAccount
 ):
-    """Corrects a dictation or a filled blank."""
+    """Corrects a dictation or filled blanks."""
     profile, item = await _owned_item(db, account, profile_id, item_id)
     if item.kind not in (ExerciseKind.LISTENING, ExerciseKind.WRITING):
         raise HTTPException(status.HTTP_409_CONFLICT, "Exercice sans réponse écrite")
-    expected = item.sentence[item.gap_start : item.gap_end]  # whole sentence without a gap
-    result = await asyncio.to_thread(correct, expected, data.answer, profile.source_lang)
-    return await _correction(db, account, item, data.number, result)
+    code = profile.source_lang
+    blanks = [(b.start, b.end) for b in await programs.get_blanks(db, item)]
+    if len(data.answers) != (len(blanks) or 1):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Réponse incomplète")
+    if blanks:
+        result, found = await asyncio.to_thread(
+            correct_blanks, item.sentence, blanks, data.answers, code
+        )
+    else:
+        result = await asyncio.to_thread(correct, item.sentence, data.answers[0], code)
+        found = []
+    return {**await _correction(db, account, item, data.number, result), "blanks": found}
 
 
 @router.post("/speech", response_model=SpeechOut)

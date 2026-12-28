@@ -187,7 +187,8 @@ class PassIn(BaseModel):
 
 
 class CheckIn(PassIn):
-    answer: str = Field(max_length=1000)
+    # One per blank, in order (writing); the whole sentence (dictation).
+    answers: list[Annotated[str, Field(max_length=1000)]] = Field(min_length=1)
 
 
 class ListenOut(BaseModel):
@@ -198,8 +199,9 @@ class CorrectionOut(BaseModel):
     correct: bool
     attempts_left: int  # 0: pass over and recorded, `pieces` gives the solution
     # Expected text in pieces: [text, found in the answer | None for punctuation]. While
-    # attempts are left, missed words are blanked (dictation) or nothing is given (blank).
+    # attempts are left, missed words are blanked (dictation) or nothing is given (writing).
     pieces: list[tuple[str, bool | None]]
+    blanks: list[bool] = []  # writing: whether each blank is right
 
 
 class SpeechOut(CorrectionOut):
