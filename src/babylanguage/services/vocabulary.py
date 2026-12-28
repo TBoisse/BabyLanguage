@@ -1,7 +1,7 @@
 """Vocabulary list of a profile and word state changes."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date
 from enum import StrEnum
 from itertools import batched
 
@@ -9,7 +9,6 @@ from sqlalchemy import Select, and_, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from babylanguage import srs
 from babylanguage.models import (
     AccountLemma,
     ExtractionWord,
@@ -23,7 +22,7 @@ from babylanguage.models import (
 
 class WordAction(StrEnum):
     UNKNOWN = "unknown"
-    LEARNING = "learning"
+    TO_LEARN = "to_learn"  # "en cours" cannot be set: a word becomes it on its first review
     KNOWN = "known"
     HIDE = "hide"
     SHOW = "show"
@@ -137,13 +136,20 @@ async def extraction_words(
     return [_to_row(r, r[8]) for r in (await db.execute(stmt)).all()]
 
 
+async def get_words(
+    db: AsyncSession, profile: Profile, lemma_ids: Iterable[int]
+) -> dict[int, WordRow]:
+    rows = await db.execute(_rows_query(profile).where(Lemma.id.in_(list(lemma_ids))))
+    return {r[0]: _to_row(r) for r in rows}
+
+
 async def get_word(db: AsyncSession, profile: Profile, lemma_id: int) -> WordRow | None:
     row = (await db.execute(_rows_query(profile).where(Lemma.id == lemma_id))).first()
     return _to_row(row) if row else None
 
 
 async def apply_action(
-    db: AsyncSession, profile: Profile, lemma_id: int, action: WordAction, today: date
+    db: AsyncSession, profile: Profile, lemma_id: int, action: WordAction
 ) -> None:
     pw = await db.get(ProfileWord, (profile.id, lemma_id))
     if pw is None:
@@ -163,9 +169,10 @@ async def apply_action(
         case WordAction.KNOWN:
             if pw.status != WordStatus.KNOWN:
                 pw.status = WordStatus.KNOWN
-                pw.due_on = srs.next_due(today, pw.degree)
-        case WordAction.LEARNING:
-            pw.status = WordStatus.LEARNING
+                pw.due_on = None  # learned words leave the review cycle
+        case WordAction.TO_LEARN:
+            pw.status = WordStatus.TO_LEARN
+            pw.degree = 0
             pw.due_on = None
         case WordAction.UNKNOWN:
             pw.status = WordStatus.UNKNOWN
@@ -211,3 +218,49 @@ async def record_encounters(db: AsyncSession, profile: Profile, counts: dict[int
                 where=ProfileWord.status == WordStatus.UNKNOWN,
             )
         )
+
+
+COVERAGE_TOP = 1000
+
+
+@dataclass(frozen=True, slots=True)
+class Coverage:
+    """States of the most frequent words of the language (top of the vocabulary list)."""
+
+    total: int  # words considered (fewer than COVERAGE_TOP before the seed)
+    seen: int
+    to_learn: int
+    learning: int
+    known: int
+
+    def percent(self, count: int) -> str:
+        """French format with one decimal: "12,5"."""
+        value = 100 * count / self.total if self.total else 0.0
+        return f"{value:.1f}".replace(".", ",")
+
+
+async def coverage(db: AsyncSession, profile: Profile, top: int = COVERAGE_TOP) -> Coverage:
+    """Counts by state among the `top` first words by frequency (same order as the ranks of
+    the list), hidden words included."""
+    first = (
+        select(Lemma.id)
+        .where(Lemma.language_code == profile.source_lang, Lemma.zipf > 0)
+        .order_by(Lemma.zipf.desc(), Lemma.id)
+        .limit(top)
+        .subquery()
+    )
+    total = await db.scalar(select(func.count()).select_from(first)) or 0
+    rows = await db.execute(
+        select(ProfileWord.status, func.count())
+        .join(first, first.c.id == ProfileWord.lemma_id)
+        .where(ProfileWord.profile_id == profile.id)
+        .group_by(ProfileWord.status)
+    )
+    counts = dict(rows.tuples().all())
+    return Coverage(
+        total=total,
+        seen=counts.get(WordStatus.SEEN, 0),
+        to_learn=counts.get(WordStatus.TO_LEARN, 0),
+        learning=counts.get(WordStatus.LEARNING, 0),
+        known=counts.get(WordStatus.KNOWN, 0),
+    )

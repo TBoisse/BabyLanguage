@@ -1,0 +1,12 @@
+{
+  "name": "babylanguage-web",
+  "private": true,
+  "scripts": {
+    "css": "tailwindcss -i frontend/app.css -o src/babylanguage/static/css/app.css --minify",
+    "css:watch": "tailwindcss -i frontend/app.css -o src/babylanguage/static/css/app.css --watch"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "tailwindcss": "4.3.5"
+  }
+}

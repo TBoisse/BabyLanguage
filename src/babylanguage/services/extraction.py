@@ -1,25 +1,41 @@
-"""Running an extraction (text, YouTube, uploaded video)."""
+"""Running an extraction (text, YouTube, uploaded video or images)."""
 
 import asyncio
 import logging
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from itertools import batched
 from pathlib import Path
 
+from sqlalchemy import bindparam, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from babylanguage.db import SessionLocal
 from babylanguage.languages import get_language
-from babylanguage.models import Extraction, ExtractionStatus, ExtractionWord, Profile, SourceType
-from babylanguage.nlp import media
-from babylanguage.nlp.detection import WrongLanguageError
+from babylanguage.models import (
+    AccountLemma,
+    Extraction,
+    ExtractionStatus,
+    ExtractionWord,
+    Profile,
+    ProfileWord,
+    SourceType,
+    WordStatus,
+)
+from babylanguage.nlp import media, ocr
+from babylanguage.nlp.detection import WrongLanguageError, join_sentence_lines
 from babylanguage.nlp.pipeline import ExtractionResult, extract_words
 from babylanguage.services import dictionary, uploads
 from babylanguage.services.lemmas import upsert_lemmas
+from babylanguage.services.lexicon import known_words
+from babylanguage.services.places import place_names
+from babylanguage.services.program import uses_extractions
 from babylanguage.services.vocabulary import record_encounters
 
 log = logging.getLogger(__name__)
+
+_IN_PROGRESS = frozenset({ExtractionStatus.PENDING, ExtractionStatus.PROCESSING})
 
 
 def _source_text(extraction: Extraction, profile: Profile) -> str:
@@ -33,18 +49,27 @@ def _source_text(extraction: Extraction, profile: Profile) -> str:
             if not extraction.temp_path or not path.exists():
                 raise media.MediaError("Vidéo introuvable : l'envoyer de nouveau")
             return media.transcribe(path)
+        case SourceType.IMAGES:
+            path = Path(extraction.temp_path or "")
+            if not extraction.temp_path or not path.exists():
+                raise media.MediaError("Images introuvables : les envoyer de nouveau")
+            return ocr.images_text(uploads.saved_images(path), profile.source_lang)
 
 
-def _process(extraction: Extraction, profile: Profile) -> tuple[str, ExtractionResult]:
+def _process(
+    extraction: Extraction, profile: Profile, places: dict[str, str], lexicon: frozenset[str]
+) -> tuple[str, ExtractionResult]:
     text = _source_text(extraction, profile)
     if not text.strip():
         raise media.MediaError("Aucun texte trouvé dans la source")
-    return text, extract_words(text, profile.source_lang, profile.target_lang)
+    # Stored and displayed as analysed: sentences cut by a line break are put back together.
+    text = join_sentence_lines(text, profile.source_lang)
+    return text, extract_words(text, profile.source_lang, profile.target_lang, places, lexicon)
 
 
 async def run_extraction(extraction_id: int) -> None:
     """Self-contained task (opens its own session): called directly for a text, as a
-    background task for a video."""
+    background task for a video or images."""
     async with SessionLocal() as db:
         extraction = await db.get(Extraction, extraction_id)
         if extraction is None:
@@ -54,8 +79,10 @@ async def run_extraction(extraction_id: int) -> None:
         await db.commit()
 
         try:
-            text, result = await asyncio.to_thread(_process, extraction, profile)
-            extraction.source_text = text  # transcript for videos
+            places = await place_names(db, profile.source_lang)
+            lexicon = await known_words(db, profile.source_lang)
+            text, result = await asyncio.to_thread(_process, extraction, profile, places, lexicon)
+            extraction.source_text = text  # transcript for videos, text read on images
             await _save_result(db, extraction, profile, result)
         except WrongLanguageError as exc:
             expected = get_language(exc.expected).name
@@ -70,7 +97,7 @@ async def run_extraction(extraction_id: int) -> None:
 
         extraction.status = ExtractionStatus.FAILED if extraction.error else ExtractionStatus.DONE
         extraction.finished_at = datetime.now(UTC)
-        if extraction.temp_path:  # the video is never kept
+        if extraction.temp_path:  # files are never kept
             uploads.discard(extraction.temp_path)
             extraction.temp_path = None
         await db.commit()
@@ -114,3 +141,81 @@ async def _save_result(
         )
     await record_encounters(db, profile, counts)
     extraction.word_count = len(counts)
+
+
+class ExtractionInProgress(Exception):
+    """An extraction still being processed cannot be deleted (its task would still write)."""
+
+
+class ExtractionInProgram(Exception):
+    """A text read by the training program cannot be deleted until the program is stopped."""
+
+
+async def delete_extractions(db: AsyncSession, profile: Profile, ids: Iterable[int]) -> int:
+    """Deletes extractions of `profile` and undoes their effect on words (user's decision):
+    their encounters are removed, and a word left without any encounter goes back from
+    "seen" to unknown. Words set to "à apprendre", "en cours" or learned keep their status.
+    Unknown ids or ids of another profile are ignored. Returns the number deleted."""
+    extractions = (
+        await db.scalars(
+            select(Extraction).where(
+                Extraction.profile_id == profile.id, Extraction.id.in_(set(ids))
+            )
+        )
+    ).all()
+    if any(e.status in _IN_PROGRESS for e in extractions):
+        raise ExtractionInProgress
+    if not extractions:
+        return 0
+    extraction_ids = [e.id for e in extractions]
+    if await uses_extractions(db, extraction_ids):
+        raise ExtractionInProgram
+
+    counts = (
+        (
+            await db.execute(
+                select(ExtractionWord.lemma_id, func.sum(ExtractionWord.count))
+                .where(ExtractionWord.extraction_id.in_(extraction_ids))
+                .group_by(ExtractionWord.lemma_id)
+            )
+        )
+        .tuples()
+        .all()
+    )
+    table = AccountLemma.__table__
+    for chunk in batched(counts, 2000):
+        await db.execute(
+            update(table)
+            .where(
+                table.c.account_id == profile.account_id,
+                table.c.lemma_id == bindparam("lid"),
+            )
+            .values(encounter_count=func.greatest(table.c.encounter_count - bindparam("n"), 0)),
+            [{"lid": lid, "n": n} for lid, n in chunk],
+        )
+        lemma_ids = [lid for lid, _ in chunk]
+        await db.execute(
+            delete(AccountLemma).where(
+                AccountLemma.account_id == profile.account_id,
+                AccountLemma.lemma_id.in_(lemma_ids),
+                AccountLemma.encounter_count <= 0,
+            )
+        )
+        still_encountered = select(AccountLemma.lemma_id).where(
+            AccountLemma.account_id == profile.account_id,
+            AccountLemma.lemma_id == ProfileWord.lemma_id,
+        )
+        await db.execute(
+            update(ProfileWord)
+            .where(
+                ProfileWord.profile_id == profile.id,
+                ProfileWord.lemma_id.in_(lemma_ids),
+                ProfileWord.status == WordStatus.SEEN,
+                ~still_encountered.exists(),
+            )
+            .values(status=WordStatus.UNKNOWN)
+        )
+
+    await db.execute(delete(Extraction).where(Extraction.id.in_(extraction_ids)))
+    await db.commit()
+    return len(extraction_ids)

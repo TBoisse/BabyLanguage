@@ -16,11 +16,13 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from babylanguage import srs
+from babylanguage.training import ExerciseKind, Level
 
 
 class Base(DeclarativeBase):
@@ -34,7 +36,8 @@ def _enum(cls: type[StrEnum], name: str) -> Enum:
 class WordStatus(StrEnum):
     UNKNOWN = "unknown"  # no colour
     SEEN = "seen"  # red: already encountered, not being learned
-    LEARNING = "learning"  # yellow
+    TO_LEARN = "to_learn"  # orange: "à apprendre", chosen by the user, never reviewed yet
+    LEARNING = "learning"  # yellow: "en cours", reached only through a first review
     KNOWN = "known"  # green
 
 
@@ -42,6 +45,7 @@ class SourceType(StrEnum):
     TEXT = "text"
     YOUTUBE = "youtube"
     VIDEO = "video"
+    IMAGES = "images"  # photos or screenshots, read in the order chosen by the user
 
 
 class ExtractionStatus(StrEnum):
@@ -52,8 +56,8 @@ class ExtractionStatus(StrEnum):
 
 
 class StudyKind(StrEnum):
-    KNOWN = "known"
-    LEARNING = "learning"
+    REVIEW = "review"  # word "en cours" due for review (quota n)
+    NEW = "new"  # word "à apprendre", first review (quota m)
 
 
 class Language(Base):
@@ -91,8 +95,14 @@ class Profile(Base):
     )
     source_lang: Mapped[str] = mapped_column(ForeignKey("languages.code"))
     target_lang: Mapped[str] = mapped_column(ForeignKey("languages.code"))
-    daily_known: Mapped[int] = mapped_column(Integer, default=20)  # n
-    daily_learning: Mapped[int] = mapped_column(Integer, default=10)  # m
+    daily_known: Mapped[int] = mapped_column(Integer, default=20)  # n: reviews ("en cours")
+    daily_learning: Mapped[int] = mapped_column(Integer, default=10)  # m: new words ("à apprendre")
+    # Parts of the training program switched on (`train_<ExerciseKind>`, plus vocabulary).
+    train_vocabulary: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    train_reading: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    train_listening: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    train_speaking: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    train_writing: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -157,8 +167,8 @@ class ProfileWord(Base):
         _enum(WordStatus, "word_status"), default=WordStatus.SEEN
     )
     hidden: Mapped[bool] = mapped_column(Boolean, default=False)
-    degree: Mapped[int] = mapped_column(Integer, default=0)  # learning degree (known words)
-    due_on: Mapped[date | None] = mapped_column(Date)  # next review (known words)
+    degree: Mapped[int] = mapped_column(Integer, default=0)  # learning degree ("en cours")
+    due_on: Mapped[date | None] = mapped_column(Date)  # next review ("en cours")
     last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -173,17 +183,19 @@ class Extraction(Base):
         ForeignKey("profiles.id", ondelete="CASCADE"), index=True
     )
     source_type: Mapped[SourceType] = mapped_column(_enum(SourceType, "source_type"))
-    title: Mapped[str] = mapped_column(String(255))  # text excerpt, URL or file name
+    title: Mapped[str | None] = mapped_column(String(255))  # set by the user, see `display_title`
     source_text: Mapped[str | None] = mapped_column(Text)  # provided text or transcript
     # Annotated text: [[text, lemma_id | None], …] (None = not a vocabulary word).
     segments: Mapped[list | None] = mapped_column(JSONB)
     source_url: Mapped[str | None] = mapped_column(String(2048))  # YouTube (case 2)
-    # Uploaded video (case 3): the file is not kept, only its metadata, which lets us
+    # Uploaded video or images (name of the first one): files are not kept, only its metadata, which lets us
     # recognise an already processed video without uploading it again.
     file_name: Mapped[str | None] = mapped_column(String(255))
     file_size: Mapped[int | None] = mapped_column(BigInteger)
     file_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
-    temp_path: Mapped[str | None] = mapped_column(String(512))  # video waiting to be transcribed
+    temp_path: Mapped[str | None] = mapped_column(
+        String(512)
+    )  # video, or directory of images, waiting to be processed
     status: Mapped[ExtractionStatus] = mapped_column(
         _enum(ExtractionStatus, "extraction_status"), default=ExtractionStatus.PENDING
     )
@@ -191,6 +203,28 @@ class Extraction(Base):
     word_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def display_title(self) -> str:
+        """Title chosen by the user, otherwise the first words of the text or transcript,
+        otherwise (video not transcribed yet) the file name or the URL."""
+        if self.title:
+            return self.title
+        if self.source_text and (excerpt := text_excerpt(self.source_text)):
+            return excerpt
+        return self.file_name or self.source_url or ""
+
+
+DEFAULT_TITLE_WORDS = 10
+_DEFAULT_TITLE_CHARS = 80  # languages without spaces (Japanese): a "word" can be a sentence
+
+
+def text_excerpt(text: str) -> str:
+    """First `DEFAULT_TITLE_WORDS` words of a text, "…" when it is longer."""
+    words = text.split()
+    excerpt = " ".join(words[:DEFAULT_TITLE_WORDS])
+    cut = len(words) > DEFAULT_TITLE_WORDS or len(excerpt) > _DEFAULT_TITLE_CHARS
+    return excerpt[:_DEFAULT_TITLE_CHARS].rstrip() + ("…" if cut else "")
 
 
 class ExtractionWord(Base):
@@ -206,7 +240,8 @@ class ExtractionWord(Base):
 
 
 class StudySession(Base):
-    """Today's review stack: frozen the first time it is opened during the day."""
+    """Today's review stack. Topped up to the profile quotas each time it is opened during
+    the day: every word drawn today (done or not) counts towards its quota."""
 
     __tablename__ = "study_sessions"
     __table_args__ = (UniqueConstraint("profile_id", "day"),)
@@ -245,6 +280,65 @@ class ReviewLog(Base):
     )
 
 
+class Program(Base):
+    """One-month training program: at most one per profile (stopping it deletes it)."""
+
+    __tablename__ = "programs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("profiles.id", ondelete="CASCADE"), unique=True
+    )
+    started_on: Mapped[date] = mapped_column(Date)
+    level: Mapped[Level] = mapped_column(_enum(Level, "program_level"))
+
+
+class ProgramItem(Base):
+    """Text or sentence of a program, chosen when it starts and gone through several times."""
+
+    __tablename__ = "program_items"
+    __table_args__ = (UniqueConstraint("program_id", "kind", "position"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(ForeignKey("programs.id", ondelete="CASCADE"))
+    kind: Mapped[ExerciseKind] = mapped_column(_enum(ExerciseKind, "exercise_kind"))
+    position: Mapped[int] = mapped_column(Integer)
+    extraction_id: Mapped[int | None] = mapped_column(  # reading
+        ForeignKey("extractions.id", ondelete="CASCADE"), index=True
+    )
+    sentence: Mapped[str | None] = mapped_column(Text)  # every other kind
+    # Used during the current pass, back to 0 once it is recorded.
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    listens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class ProgramBlank(Base):
+    """Word to find in a sentence (writing), with its base form for the hint."""
+
+    __tablename__ = "program_blanks"
+
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("program_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    start: Mapped[int] = mapped_column(Integer, primary_key=True)  # offsets in the sentence
+    end: Mapped[int] = mapped_column(Integer)
+    lemma_id: Mapped[int | None] = mapped_column(
+        ForeignKey("lemmas.id", ondelete="SET NULL"), index=True
+    )
+
+
+class ProgramPass(Base):
+    """One time an item was gone through (`number`: 1 = first time)."""
+
+    __tablename__ = "program_passes"
+    __table_args__ = (UniqueConstraint("item_id", "number"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("program_items.id", ondelete="CASCADE"))
+    number: Mapped[int] = mapped_column(Integer)
+    day: Mapped[date] = mapped_column(Date)
+
+
 class DictionarySense(Base):
     """One sense of an English Wiktionary word, with its translation table (kaikki.org).
     Used as a pivot: two words from different languages translating the same sense are
@@ -272,3 +366,14 @@ class DictionaryTerm(Base):
     term: Mapped[str] = mapped_column(String(128))  # normalised form used for lookups
     display: Mapped[str] = mapped_column(String(128))  # displayed form (stress marks…)
     position: Mapped[int] = mapped_column(Integer)
+
+
+class PlaceName(Base):
+    """City or country name in a language (gazetteer built from Wiktionary categories by the
+    `dictionary` command): such proper nouns are counted as vocabulary words."""
+
+    __tablename__ = "place_names"
+
+    language_code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)  # `normalize` form
+    lemma: Mapped[str] = mapped_column(String(128))  # stored base form ("Moscú", "Москва")

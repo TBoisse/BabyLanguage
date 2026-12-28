@@ -27,3 +27,21 @@ def test_too_large_leaves_no_file(tmp_path):
     with pytest.raises(uploads.UploadTooLarge):
         uploads.save_temporary(io.BytesIO(b"x" * (2 * 1024 * 1024)), "big.mp4")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_images_keep_their_order(tmp_path):
+    images = [b"b", b"a", b"c"]
+    saved = uploads.save_images(io.BytesIO(data) for data in images)
+    assert [p.read_bytes() for p in uploads.saved_images(saved.path)] == images
+    assert saved.size == 3
+    other = uploads.save_images(io.BytesIO(data) for data in sorted(images))
+    assert other.sha256 != saved.sha256  # another order is another text
+    uploads.discard(saved.path)
+    uploads.discard(other.path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_images_share_the_size_limit(tmp_path):
+    with pytest.raises(uploads.UploadTooLarge):
+        uploads.save_images(io.BytesIO(b"x" * (700 * 1024)) for _ in range(2))
+    assert list(tmp_path.iterdir()) == []

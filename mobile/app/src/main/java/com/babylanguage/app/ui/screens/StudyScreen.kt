@@ -1,0 +1,153 @@
+// Vocabulary part of the training: one card at a time, tap to reveal, then Encore / Difficile / Correct.
+
+package com.babylanguage.app.ui.screens
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavHostController
+import com.babylanguage.app.Tab
+import com.babylanguage.app.data.Api
+import com.babylanguage.app.data.Status
+import com.babylanguage.app.data.Study
+import com.babylanguage.app.data.userMessage
+import com.babylanguage.app.data.Part
+import com.babylanguage.app.data.Session
+import com.babylanguage.app.openNextPart
+import com.babylanguage.app.openTab
+import com.babylanguage.app.ui.Palette
+import com.babylanguage.app.ui.components.Button
+import com.babylanguage.app.ui.components.ErrorText
+import com.babylanguage.app.ui.components.Loading
+import com.babylanguage.app.ui.components.NoProfile
+import com.babylanguage.app.ui.components.PartHeader
+import com.babylanguage.app.ui.components.Shape8
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+private val CARD_LABELS = mapOf(Status.TO_LEARN to "À APPRENDRE", Status.LEARNING to "EN COURS")
+
+@Composable
+fun StudyScreen(session: Session, nav: NavHostController) {
+    val profile = session.profile ?: return NoProfile { nav.openTab(Tab.Profile) }
+    val scope = rememberCoroutineScope()
+    var study by remember { mutableStateOf<Study?>(null) }
+    var revealed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(profile.id) {
+        revealed = false
+        try {
+            study = Api.get<Study>("/profiles/${profile.id}/study")
+        } catch (e: Exception) {
+            error = e.userMessage
+        }
+    }
+
+    val current = study ?: return if (error != null) ErrorText(error) else Loading()
+    val card = current.card
+
+    fun rate(rating: String) {
+        if (card == null || busy) return
+        busy = true
+        scope.launch {
+            try {
+                study = Api.send<Study>("/profiles/${profile.id}/study/items/${card.itemId}", body = buildJsonObject { put("rating", rating) })
+                revealed = false
+                error = null
+            } catch (e: Exception) {
+                error = e.userMessage
+                runCatching { study = Api.get<Study>("/profiles/${profile.id}/study") }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        PartHeader(Part.Vocabulary.label, current.done, current.total) { nav.popBackStack() }
+        ErrorText(error)
+
+        if (card != null) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clickable(remember { MutableInteractionSource() }, indication = null) { revealed = true },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            ) {
+                CARD_LABELS[card.word.status]?.let { Text(it, color = Palette.faint, fontSize = 11.sp, letterSpacing = 1.sp) }
+                Text(card.word.text, color = Palette.text, fontSize = 48.sp, lineHeight = 56.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                card.word.reading?.let { Text(it, color = Palette.muted, fontSize = 18.sp) }
+                Text(
+                    card.word.translation ?: "—",
+                    color = Palette.accent,
+                    fontSize = 20.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 24.dp).alpha(if (revealed) 1f else 0f),
+                )
+            }
+            Box(Modifier.padding(bottom = 16.dp)) {
+                if (revealed) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RateButton("Encore", Palette.red, !busy, Modifier.weight(1f)) { rate("again") }
+                        RateButton("Difficile", Palette.yellow, !busy, Modifier.weight(1f)) { rate("hard") }
+                        Button("Correct", { rate("good") }, Modifier.weight(1f), enabled = !busy)
+                    }
+                } else {
+                    Button("Afficher", { revealed = true }, Modifier.fillMaxWidth(), ghost = true)
+                }
+            }
+        } else {
+            Column(
+                Modifier.weight(1f).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            ) {
+                Text(if (current.total > 0) "Session du jour terminée." else "Rien à réviser aujourd'hui.", color = Palette.muted)
+                Button("Continuer", { scope.launch { nav.openNextPart(profile.id) } }, ghost = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RateButton(label: String, color: Color, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .clip(Shape8)
+            .border(1.dp, color.copy(alpha = 0.4f), Shape8)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = color, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+    }
+}

@@ -11,8 +11,8 @@ from sqlalchemy import select
 
 from babylanguage.api import extraction as extraction_api
 from babylanguage.api.auth import authenticate, register_account
-from babylanguage.api.learning import study_state
 from babylanguage.api.profiles import create_profile
+from babylanguage.api.program import LEVEL_LABELS, PART_LABELS, blank_hints
 from babylanguage.api.schemas import ProfileIn, RegisterIn
 from babylanguage.config import get_settings
 from babylanguage.db import SessionDep
@@ -20,11 +20,25 @@ from babylanguage.languages import LANGUAGES
 from babylanguage.models import Account, Extraction, Profile, WordStatus
 from babylanguage.security import COOKIE_NAME, OptionalAccount, create_token
 from babylanguage.services import planning, vocabulary
+from babylanguage.services import program as programs
 from babylanguage.services.common import get_owned_profile, today_for
+from babylanguage.training import (
+    DURATION_DAYS,
+    MAX_ATTEMPTS,
+    MAX_LISTENS,
+    TARGETS,
+    ExerciseKind,
+    Level,
+    day_number,
+)
 
 PROFILE_COOKIE = "profile_id"
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
 templates.env.globals["LANGUAGES"] = LANGUAGES
+
+templates.env.globals["PART_LABELS"] = PART_LABELS
+
+templates.env.globals["LEVEL_LABELS"] = LEVEL_LABELS
 
 router = APIRouter(include_in_schema=False)
 
@@ -150,7 +164,7 @@ async def planning_page(request: Request, db: SessionDep, account: WebAccount, p
         profile=profile,
         summary=await planning.account_summary(db, account.id),
         counts=await planning.status_counts(db, profile),
-        study=await study_state(db, profile, today),
+        steps=await programs.training_steps(db, profile, today),
         agenda=await planning.agenda(db, profile, today, 28),
         today=today,
     )
@@ -177,6 +191,7 @@ async def vocabulary_page(
         "vocabulary.html",
         nav="vocabulary",
         profile=profile,
+        coverage=await vocabulary.coverage(db, profile),
         words=words,
         status=status or "",
         q=q or "",
@@ -213,24 +228,41 @@ async def extract_page(request: Request, db: SessionDep, profile: WebProfile, er
         )
     ).all()
     return render(
-        request, "extract.html", nav="extract", profile=profile, history=history, error=error
+        request,
+        "extract.html",
+        nav="extract",
+        profile=profile,
+        history=history,
+        max_images=extraction_api.MAX_IMAGES,
+        error=error,
     )
 
 
 @router.post("/extract/text")
-async def extract_text(db: SessionDep, profile: WebProfile, text: Annotated[str, Form()]):
+async def extract_text(
+    db: SessionDep,
+    profile: WebProfile,
+    text: Annotated[str, Form()],
+    title: Annotated[str, Form()] = "",
+):
     if not text.strip():
         return RedirectResponse("/extract", status_code=303)
-    extraction = await extraction_api.create_text_extraction(db, profile, text[:500_000])
+    extraction = await extraction_api.create_text_extraction(db, profile, text[:500_000], title)
     return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
 
 
 @router.post("/extract/youtube")
 async def extract_youtube(
-    db: SessionDep, profile: WebProfile, background: BackgroundTasks, url: Annotated[str, Form()]
+    db: SessionDep,
+    profile: WebProfile,
+    background: BackgroundTasks,
+    url: Annotated[str, Form()],
+    title: Annotated[str, Form()] = "",
 ):
     try:
-        extraction = await extraction_api.create_youtube_extraction(db, profile, url, background)
+        extraction = await extraction_api.create_youtube_extraction(
+            db, profile, url, background, title
+        )
     except HTTPException as exc:
         return RedirectResponse(f"/extract?error={exc.detail}", status_code=303)
     return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
@@ -238,13 +270,49 @@ async def extract_youtube(
 
 @router.post("/extract/video")
 async def extract_video(
-    db: SessionDep, profile: WebProfile, background: BackgroundTasks, file: UploadFile
+    db: SessionDep,
+    profile: WebProfile,
+    background: BackgroundTasks,
+    file: UploadFile,
+    title: Annotated[str, Form()] = "",
 ):
     try:
-        extraction = await extraction_api.create_video_extraction(db, profile, file, background)
+        extraction = await extraction_api.create_video_extraction(
+            db, profile, file, background, title
+        )
     except HTTPException as exc:
         return RedirectResponse(f"/extract?error={exc.detail}", status_code=303)
     return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
+
+
+@router.post("/extract/images")
+async def extract_images(
+    db: SessionDep,
+    profile: WebProfile,
+    background: BackgroundTasks,
+    files: list[UploadFile],
+    title: Annotated[str, Form()] = "",
+):
+    try:
+        extraction = await extraction_api.create_images_extraction(
+            db, profile, files, background, title
+        )
+    except HTTPException as exc:
+        return RedirectResponse(f"/extract?error={exc.detail}", status_code=303)
+    return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
+
+
+@router.post("/extract/delete")
+async def extract_delete(
+    db: SessionDep,
+    profile: WebProfile,
+    ids: Annotated[list[int], Form()] = [],  # noqa: B006
+):
+    try:
+        await extraction_api.remove_extractions(db, profile, ids)
+    except HTTPException as exc:
+        return RedirectResponse(f"/extract?error={exc.detail}", status_code=303)
+    return RedirectResponse("/extract", status_code=303)
 
 
 @router.get("/extract/{extraction_id}")
@@ -269,8 +337,107 @@ async def extraction_page(
 
 
 @router.get("/learn")
-async def learn_page(request: Request, profile: WebProfile):
-    return render(request, "learn.html", nav="learn", profile=profile)
+async def learn_page(
+    request: Request,
+    db: SessionDep,
+    account: WebAccount,
+    profile: WebProfile,
+    error: str = "",
+    level: Level = Level.EASY,
+):
+    today = today_for(account)
+    program = await programs.get_program(db, profile)
+    choosing = programs.needs_program(profile, program)
+    return render(
+        request,
+        "learn.html",
+        nav="learn",
+        profile=profile,
+        program=program,
+        day=day_number(program.started_on, today) if program else None,
+        duration=DURATION_DAYS,
+        steps=await programs.training_steps(db, profile, today),
+        choosing=choosing,
+        texts=await programs.candidates(db, profile) if choosing else [],
+        targets=TARGETS,
+        level=level,
+        error=error,
+    )
+
+
+@router.post("/learn/program")
+async def program_start(
+    db: SessionDep,
+    account: WebAccount,
+    profile: WebProfile,
+    level: Annotated[Level, Form()],
+    ids: Annotated[list[int], Form()] = [],  # noqa: B006
+):
+    try:
+        await programs.create_program(db, profile, level, ids, today_for(account))
+    except programs.ProgramError as exc:
+        return RedirectResponse(f"/learn?level={level}&error={exc}", status_code=303)
+    return RedirectResponse("/learn", status_code=303)
+
+
+@router.post("/learn/program/delete")
+async def program_stop(db: SessionDep, profile: WebProfile):
+    await programs.delete_program(db, profile)
+    return RedirectResponse("/learn", status_code=303)
+
+
+@router.get("/learn/next")
+async def learn_next(db: SessionDep, account: WebAccount, profile: WebProfile):
+    """First unfinished part of today's training, or the summary once everything is done."""
+    steps = await programs.training_steps(db, profile, today_for(account))
+    step = next((s for s in steps if s.left), None)
+    return RedirectResponse(f"/learn/{step.key}" if step else "/learn", status_code=303)
+
+
+@router.get("/learn/vocabulary")
+async def study_page(request: Request, db: SessionDep, profile: WebProfile):
+    if programs.needs_program(profile, await programs.get_program(db, profile)):
+        return RedirectResponse("/learn", status_code=303)
+    return render(request, "study.html", nav="learn", profile=profile)
+
+
+@router.get("/learn/{kind}")
+async def exercise_page(
+    request: Request, db: SessionDep, account: WebAccount, profile: WebProfile, kind: ExerciseKind
+):
+    program = await programs.get_program(db, profile)
+    if program is None or kind not in programs.enabled_kinds(profile):
+        return RedirectResponse("/learn", status_code=303)
+    today = (await programs.progress(db, program, today_for(account)))[kind]
+    exercise = await programs.next_exercise(db, program, kind) if today.left_today else None
+    if exercise is None:  # part finished for today: go on with the others
+        return RedirectResponse("/learn/next", status_code=303)
+    item = exercise.item
+    context = {}
+    if kind == ExerciseKind.READING:
+        extraction = await db.get_one(Extraction, item.extraction_id)
+        detail = await extraction_api.extraction_detail(db, profile, extraction)
+        context = {
+            "title": extraction.display_title,
+            "segments": detail["segments"] or [],
+            "by_id": {w.lemma_id: w for w in detail["words"]},
+        }
+    elif kind == ExerciseKind.WRITING:
+        blanks = await programs.get_blanks(db, item)
+        context = {"blanks": blanks, "translations": await blank_hints(db, profile, blanks)}
+    return render(
+        request,
+        "exercise.html",
+        nav="learn",
+        profile=profile,
+        kind=kind.value,
+        item=item,
+        number=exercise.number,
+        attempts_left=MAX_ATTEMPTS - item.attempts,
+        listens_left=MAX_LISTENS - item.listens,
+        today=today,
+        **context,
+    )
 
 
 # --- Profile -----------------------------------------------------------------------------
@@ -329,8 +496,11 @@ async def profile_settings(
     profile_id: int,
     daily_known: Annotated[int, Form(ge=0, le=1000)],
     daily_learning: Annotated[int, Form(ge=0, le=1000)],
+    train: Annotated[list[str], Form()] = [],  # noqa: B006  (checked parts)
 ):
     profile = await get_owned_profile(db, account, profile_id)
+    for part in PART_LABELS:
+        setattr(profile, f"train_{part}", part in train)
     profile.daily_known = daily_known
     profile.daily_learning = daily_learning
     await db.commit()

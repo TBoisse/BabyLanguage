@@ -5,7 +5,8 @@ const profileId = document.body.dataset.profile;
 async function api(path, options = {}) {
   const response = await fetch(`/api${path}`, {
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    // FormData: the browser sets the multipart content type itself.
+    headers: options.body instanceof FormData ? {} : { "Content-Type": "application/json" },
     ...options,
   });
   if (!response.ok) {
@@ -23,6 +24,23 @@ function toast(message) {
   el.classList.remove("hidden");
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => el.classList.add("hidden"), 2500);
+}
+
+/* --- Vocabulary: states of the 1000 most frequent words ------------------------------- */
+
+async function refreshCoverage() {
+  const section = document.getElementById("coverage");
+  if (!section || !profileId) return;
+  try {
+    const c = await api(`/profiles/${profileId}/coverage`);
+    const percent = (n) => ((100 * n) / c.total).toFixed(1).replace(".", ",");
+    section.querySelector('[data-coverage="seen"]').textContent = percent(c.seen);
+    section.querySelector('[data-coverage="studying"]').textContent = percent(c.to_learn + c.learning);
+    section.querySelector('[data-coverage="known"]').textContent = percent(c.known);
+    for (const key of ["seen", "to_learn", "learning", "known"]) {
+      section.querySelector(`[data-coverage-bar="${key}"]`).style.width = `${(100 * c[key]) / c.total}%`;
+    }
+  } catch { /* keep the previous figures */ }
 }
 
 /* --- "⋯" menu of a word row ----------------------------------------------------------- */
@@ -86,7 +104,7 @@ document.addEventListener("click", async (event) => {
     // Optimistic update: the UI responds immediately.
     const action = item.dataset.action;
     applyWordState(row, {
-      status: ["unknown", "learning", "known"].includes(action) ? action : previous.status,
+      status: ["unknown", "to_learn", "known"].includes(action) ? action : previous.status,
       hidden: action === "hide" ? true : action === "show" ? false : previous.hidden,
     });
     try {
@@ -95,6 +113,7 @@ document.addEventListener("click", async (event) => {
         body: JSON.stringify({ action }),
       });
       applyWordState(row, word);
+      refreshCoverage();
     } catch (error) {
       applyWordState(row, previous);
       toast(error.message);
@@ -115,7 +134,7 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   button.dataset.armed = "true";
   const original = button.textContent;
-  button.textContent = "Confirmer la suppression";
+  button.textContent = button.dataset.confirmLabel || "Confirmer la suppression";
   button.classList.add("text-red-400");
   setTimeout(() => {
     button.dataset.armed = "false";
@@ -193,12 +212,20 @@ for (const form of document.querySelectorAll(".extract-form")) {
       // Video already processed (same name, same size): open the result without uploading it again.
       event.preventDefault();
       button.disabled = true;
+      let existing = null;
       try {
         const params = new URLSearchParams({ name: file.name, size: String(file.size) });
-        const existing = await api(`/profiles/${profileId}/extractions/video?${params}`);
+        existing = await api(`/profiles/${profileId}/extractions/video?${params}`);
+      } catch { /* never processed: upload it */ }
+      if (existing) {
+        const title = form.elements.title.value.trim();
+        if (title) {
+          await api(`/extractions/${existing.id}`, { method: "PATCH", body: JSON.stringify({ title }) })
+            .catch(() => {});
+        }
         window.location.href = `/extract/${existing.id}`;
         return;
-      } catch { /* never processed: upload it */ }
+      }
       form.dataset.checked = "true";
       button.textContent = "Envoi…";
       form.submit();
@@ -206,6 +233,174 @@ for (const form of document.querySelectorAll(".extract-form")) {
     }
     button.disabled = true;
     button.textContent = "Extraction…";
+  });
+}
+
+// Images: several choices and photos add up; the list gives the reading order.
+const imagesForm = document.getElementById("images-form");
+if (imagesForm) {
+  const list = document.getElementById("images-list");
+  const submit = imagesForm.querySelector("button.btn-accent");
+  const max = Number(imagesForm.dataset.max);
+  let images = []; // { file, url }
+
+  const action = (label, text, disabled, run) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.disabled = disabled;
+    button.setAttribute("aria-label", label);
+    button.className = "cursor-pointer px-2 py-2 text-neutral-400 hover:text-neutral-100 disabled:invisible";
+    button.addEventListener("click", run);
+    return button;
+  };
+  const move = (from, to) => {
+    images.splice(to, 0, ...images.splice(from, 1));
+    render();
+  };
+  const render = () => {
+    list.replaceChildren(...images.map(({ file, url }, i) => {
+      const row = document.createElement("li");
+      row.className = "flex items-center gap-3 text-sm";
+      const number = document.createElement("span");
+      number.className = "w-5 shrink-0 text-right tabular-nums text-neutral-500";
+      number.textContent = i + 1;
+      const thumbnail = document.createElement("img");
+      thumbnail.src = url;
+      thumbnail.alt = "";
+      thumbnail.className = "size-12 shrink-0 rounded-md object-cover";
+      const name = document.createElement("span");
+      name.className = "min-w-0 flex-1 truncate";
+      name.textContent = file.name;
+      const actions = document.createElement("span");
+      actions.className = "flex shrink-0";
+      actions.append(
+        action("Monter", "↑", i === 0, () => move(i, i - 1)),
+        action("Descendre", "↓", i === images.length - 1, () => move(i, i + 1)),
+        action("Retirer", "×", false, () => {
+          URL.revokeObjectURL(url);
+          images.splice(i, 1);
+          render();
+        }),
+      );
+      row.append(number, thumbnail, name, actions);
+      return row;
+    }));
+    // The form sends this hidden field: its files, in this order.
+    const transfer = new DataTransfer();
+    for (const { file } of images) transfer.items.add(file);
+    imagesForm.elements.files.files = transfer.files;
+    submit.disabled = images.length === 0;
+  };
+  for (const input of imagesForm.querySelectorAll("[data-add-images]")) {
+    input.addEventListener("change", () => {
+      const added = [...input.files];
+      input.value = ""; // the same file can be chosen again after being removed
+      if (images.length + added.length > max) toast(`${max} images au maximum`);
+      images = images.concat(added.slice(0, max - images.length)
+        .map((file) => ({ file, url: URL.createObjectURL(file) })));
+      render();
+    });
+  }
+  imagesForm.addEventListener("submit", () => {
+    submit.disabled = true;
+    submit.textContent = "Envoi…";
+  });
+}
+
+// Extraction history: multiple selection, then deletion (inline confirmation).
+const historyForm = document.getElementById("history");
+if (historyForm) {
+  const boxes = [...historyForm.querySelectorAll("input[name=ids]")];
+  const start = historyForm.querySelector("[data-select-start]");
+  const cancel = historyForm.querySelector("[data-select-cancel]");
+  const remove = historyForm.querySelector("[data-select-delete]");
+  let selecting = false;
+  const refresh = () => {
+    const n = boxes.filter((b) => b.checked).length;
+    remove.disabled = n === 0;
+    if (remove.dataset.armed !== "true") remove.textContent = n ? `Supprimer (${n})` : "Supprimer";
+  };
+  const setSelecting = (on) => {
+    selecting = on;
+    for (const box of boxes) {
+      box.classList.toggle("hidden", !on);
+      if (!on) box.checked = false;
+    }
+    start.classList.toggle("hidden", on);
+    cancel.classList.toggle("hidden", !on);
+    remove.classList.toggle("hidden", !on);
+    refresh();
+  };
+  start?.addEventListener("click", () => setSelecting(true));
+  cancel?.addEventListener("click", () => setSelecting(false));
+  historyForm.addEventListener("change", refresh);
+  // While selecting, a click on a row toggles it instead of opening the extraction.
+  historyForm.addEventListener("click", (event) => {
+    const link = event.target.closest("li a");
+    if (!selecting || !link) return;
+    event.preventDefault();
+    const box = link.parentElement.querySelector("input[name=ids]");
+    if (!box.disabled) box.checked = !box.checked;
+    refresh();
+  });
+}
+
+// Colours of the annotated text: one switch per word state, plus one for all of them;
+// always on when the page opens.
+const colorToggles = document.getElementById("color-toggles");
+const annotated = document.getElementById("annotated-text");
+if (colorToggles && annotated) {
+  const all = colorToggles.querySelector('[data-color="all"]');
+  const states = [...colorToggles.querySelectorAll("[data-color]")].filter((s) => s !== all);
+  const isOn = (toggle) => toggle.getAttribute("aria-checked") === "true";
+  const set = (toggle, on) => toggle.setAttribute("aria-checked", String(on));
+  colorToggles.addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-color]");
+    if (!toggle) return;
+    const on = !isOn(toggle);
+    for (const other of toggle === all ? states : [toggle]) set(other, on);
+    set(all, states.every(isOn));
+    annotated.dataset.off = states.filter((s) => !isOn(s)).map((s) => s.dataset.color).join(" ");
+  });
+}
+
+document.getElementById("copy-text")?.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(annotated.textContent); // absent without HTTPS
+    toast("Texte copié");
+  } catch {
+    toast("Copie impossible dans ce navigateur");
+  }
+});
+
+// Title of an extraction: editable at any time; emptied = default title (first words).
+const titleInput = document.getElementById("extraction-title");
+if (titleInput) {
+  let saved = titleInput.value;
+  const save = async () => {
+    const title = titleInput.value.trim();
+    if (title === saved) return;
+    try {
+      const extraction = await api(`/extractions/${titleInput.dataset.extraction}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      });
+      saved = extraction.custom_title ?? "";
+      titleInput.value = saved;
+      titleInput.placeholder = extraction.title;
+      toast("Titre enregistré");
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+  titleInput.addEventListener("change", save);
+  titleInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") titleInput.blur();
+    if (event.key === "Escape") {
+      titleInput.value = saved;
+      titleInput.blur();
+    }
   });
 }
 
@@ -251,7 +446,8 @@ if (study && profileId) {
         : "Rien à réviser aujourd'hui.";
       return;
     }
-    $("card-kind").textContent = card.kind === "learning" ? "En cours" : "";
+    $("card-kind").textContent =
+      { to_learn: "À apprendre", learning: "En cours" }[card.word.status] ?? "";
     $("card-word").textContent = card.word.text;
     $("card-reading").textContent = card.word.reading || "";
     $("card-translation").textContent = card.word.translation || "—";
@@ -299,4 +495,186 @@ if (study && profileId) {
   });
 
   api(`/profiles/${profileId}/study`).then(render).catch((error) => toast(error.message));
+}
+
+/* --- Training program ------------------------------------------------------------------ */
+
+// Choice of the texts: exactly as many as the level asks for.
+const programTexts = document.getElementById("program-texts");
+const startProgram = programTexts?.querySelector("button");
+if (startProgram) {
+  const boxes = [...programTexts.querySelectorAll("input[name=ids]")];
+  const refresh = () => {
+    const count = Number(programTexts.querySelector("input[name=level]:checked").dataset.count);
+    document.getElementById("text-count").textContent = count;
+    const n = boxes.filter((b) => b.checked).length;
+    for (const box of boxes) box.disabled = n >= count && !box.checked;
+    startProgram.disabled = n !== count;
+    startProgram.textContent = n === count ? "Commencer" : `${n} / ${count}`;
+  };
+  programTexts.addEventListener("change", refresh);
+  programTexts.addEventListener("submit", () => { startProgram.disabled = true; });
+  window.addEventListener("pageshow", refresh); // also after "back" (restored checkboxes)
+}
+
+const exercise = document.getElementById("exercise");
+if (exercise && profileId) {
+  const { kind, lang, langName, number } = exercise.dataset;
+  const path = `/profiles/${profileId}/program/items/${exercise.dataset.item}`;
+  const next = document.getElementById("exercise-next");
+
+  const record = document.getElementById("record");
+  const speak = document.getElementById("speak");
+  const form = document.getElementById("answer-form");
+  const inputs = [...(form?.querySelectorAll("input[name=answer]") ?? [])];
+  const continueTraining = () => window.location.replace(`/learn/${kind}`);
+  const fail = (error) => {
+    // Pass already over (other tab, "back" button): go on with the next exercise.
+    if (error.message === "Exercice déjà fait") continueTraining();
+    else toast(error.message);
+  };
+
+  // The server gives the solution once the pass is over: right answer or no attempt left.
+  const showCorrection = ({ correct, attempts_left: left, pieces, blanks = [], transcript }) => {
+    const verdict = document.getElementById("correction-verdict");
+    verdict.textContent = correct ? "Correct"
+      : left ? `À revoir, encore ${left} essai${left > 1 ? "s" : ""}` : "Solution";
+    verdict.className = `text-sm ${correct ? "text-accent" : "text-red-400"}`;
+    document.getElementById("correction-pieces").replaceChildren(...pieces.map(([text, ok]) => {
+      const span = document.createElement("span");
+      span.textContent = text;
+      if (ok !== null) span.className = ok ? "text-accent" : "text-red-400 underline";
+      return span;
+    }));
+    document.getElementById("correction-heard").textContent =
+      transcript === undefined || correct ? "" : `Entendu : ${transcript || "rien"}`;
+    blanks.forEach((ok, i) => {
+      inputs[i].classList.toggle("text-accent", ok);
+      inputs[i].classList.toggle("text-red-400", !ok);
+      inputs[i].setAttribute("aria-invalid", String(!ok));
+    });
+    if (left) {
+      const wrong = inputs[Math.max(0, blanks.indexOf(false))]; // none when speaking
+      wrong?.focus();
+      wrong?.select();
+      return;
+    }
+    for (const input of inputs) input.disabled = true;
+    for (const button of [record, speak, document.getElementById("check")]) button?.classList.add("hidden");
+    next.classList.remove("hidden");
+    next.focus();
+  };
+
+  next.addEventListener("click", async () => {
+    next.disabled = true;
+    try {
+      if (kind === "reading") { // the others are recorded by their last answer
+        await api(`${path}/passes`, { method: "POST", body: JSON.stringify({ number: Number(number) }) });
+      }
+      continueTraining();
+    } catch (error) {
+      next.disabled = false;
+      fail(error);
+    }
+  });
+
+  form?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = document.getElementById("check");
+    button.disabled = true;
+    try {
+      const answers = inputs.map((input) => input.value);
+      showCorrection(await api(`${path}/check`, { method: "POST", body: JSON.stringify({ answers, number: Number(number) }) }));
+    } catch (error) {
+      fail(error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  if (kind === "writing") inputs[0].focus();
+
+  // Listening: voice of the browser, nothing to generate or store on the server.
+  if (speak) {
+    let left = Number(speak.dataset.left);
+    const synthesis = window.speechSynthesis;
+    const codes = lang === "nb" ? ["nb", "no"] : [lang];
+    synthesis?.getVoices(); // starts loading the voices (asynchronous in Chrome)
+    speak.addEventListener("click", () => {
+      const voices = synthesis?.getVoices() ?? [];
+      const voice = voices.find((v) => codes.includes(v.lang.toLowerCase().split(/[-_]/)[0]));
+      if (!synthesis || (voices.length && !voice)) {
+        toast(`Aucune voix en ${langName} sur cet appareil`);
+        return;
+      }
+      if (synthesis.speaking || synthesis.pending) return;
+      const utterance = new SpeechSynthesisUtterance(speak.dataset.sentence);
+      utterance.lang = voice?.lang ?? lang;
+      if (voice) utterance.voice = voice;
+      utterance.addEventListener("start", () => { // counted only if it is really played
+        left -= 1;
+        speak.textContent = `Écouter (${left})`;
+        speak.disabled = left <= 0;
+        api(`${path}/listens`, { method: "POST", body: JSON.stringify({ number: Number(number) }) }).catch(fail);
+      });
+      utterance.addEventListener("error", (e) => {
+        if (!["canceled", "interrupted"].includes(e.error)) toast("Lecture impossible");
+      });
+      synthesis.speak(utterance);
+      inputs[0].focus();
+    });
+  }
+
+  // Speaking: recorded here, transcribed and corrected by the server.
+  if (record) {
+    const maxDuration = 30_000;
+    let recorder = null;
+    const send = async (blob) => {
+      record.disabled = true;
+      record.textContent = "Analyse…";
+      try {
+        const body = new FormData();
+        body.append("file", blob, "speech");
+        body.append("number", number);
+        showCorrection(await api(`${path}/speech`, { method: "POST", body }));
+      } catch (error) {
+        fail(error);
+      } finally {
+        record.disabled = false;
+        record.textContent = "Recommencer";
+      }
+    };
+    record.addEventListener("click", async () => {
+      if (recorder) {
+        recorder.stop();
+        return;
+      }
+      if (!navigator.mediaDevices || !window.MediaRecorder) { // absent without HTTPS
+        toast("Enregistrement impossible dans ce navigateur");
+        return;
+      }
+      record.disabled = true;
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        toast("Accès au micro refusé");
+        return;
+      } finally {
+        record.disabled = false;
+      }
+      const chunks = [];
+      recorder = new MediaRecorder(stream);
+      const timer = setTimeout(() => recorder?.stop(), maxDuration);
+      recorder.addEventListener("dataavailable", (e) => chunks.push(e.data));
+      recorder.addEventListener("stop", () => {
+        clearTimeout(timer);
+        for (const track of stream.getTracks()) track.stop();
+        const blob = new Blob(chunks, { type: recorder.mimeType });
+        recorder = null;
+        send(blob);
+      });
+      recorder.start();
+      record.textContent = "Arrêter";
+    });
+  }
 }

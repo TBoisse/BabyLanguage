@@ -2,12 +2,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 
-from babylanguage.api.schemas import WordActionIn, WordOut
+from babylanguage.api.schemas import CoverageOut, WordActionIn, WordOut
 from babylanguage.db import SessionDep
 from babylanguage.models import Lemma, WordStatus
 from babylanguage.security import CurrentAccount
 from babylanguage.services import vocabulary
-from babylanguage.services.common import get_owned_profile, today_for
+from babylanguage.services.common import get_owned_profile
 
 router = APIRouter(tags=["vocabulary"])
 
@@ -35,6 +35,13 @@ async def list_words(
     )
 
 
+@router.get("/profiles/{profile_id}/coverage", response_model=CoverageOut)
+async def get_coverage(profile_id: int, db: SessionDep, account: CurrentAccount):
+    """States of the 1000 most frequent words (top of the vocabulary)."""
+    profile = await get_owned_profile(db, account, profile_id)
+    return await vocabulary.coverage(db, profile)
+
+
 @router.patch("/profiles/{profile_id}/words/{lemma_id}", response_model=WordOut)
 async def word_action(
     profile_id: int, lemma_id: int, data: WordActionIn, db: SessionDep, account: CurrentAccount
@@ -43,5 +50,5 @@ async def word_action(
     lemma = await db.get(Lemma, lemma_id)
     if lemma is None or lemma.language_code != profile.source_lang:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Mot introuvable")
-    await vocabulary.apply_action(db, profile, lemma_id, data.action, today_for(account))
+    await vocabulary.apply_action(db, profile, lemma_id, data.action)
     return await vocabulary.get_word(db, profile, lemma_id)

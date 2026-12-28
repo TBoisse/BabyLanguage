@@ -8,6 +8,7 @@ from babylanguage.db import SessionDep
 from babylanguage.models import Profile, StudyItem
 from babylanguage.security import CurrentAccount
 from babylanguage.services import learning, planning, vocabulary
+from babylanguage.services import program as programs
 from babylanguage.services.common import get_owned_profile, today_for
 
 router = APIRouter(tags=["learning"])
@@ -15,13 +16,19 @@ router = APIRouter(tags=["learning"])
 
 async def study_state(db: SessionDep, profile: Profile, today) -> dict:
     session = await learning.get_or_create_session(db, profile, today)
-    prog = await learning.progress(db, session)
+    prog = await learning.progress(db, session.id)
     item = await learning.current_item(db, session)
     card = None
     if item is not None:
         word = await vocabulary.get_word(db, profile, item.lemma_id)
         card = {"item_id": item.id, "word": word, "kind": item.kind}
     return {"day": today, "done": prog.done, "total": prog.total, "card": card}
+
+
+async def study_preview(db: SessionDep, profile: Profile, today) -> dict:
+    """Today's progress without drawing the stack (only the learning screen draws it)."""
+    prog = await learning.preview(db, profile, today)
+    return {"day": today, "done": prog.done, "total": prog.total, "card": None}
 
 
 @router.get("/profiles/{profile_id}/study", response_model=StudyOut)
@@ -54,7 +61,9 @@ async def get_planning(
     profile = await get_owned_profile(db, account, profile_id)
     today = today_for(account)
     return {
-        "today": await study_state(db, profile, today),
+        "today": await study_preview(db, profile, today),
+        "training": await programs.training_steps(db, profile, today),
         "counts": await planning.status_counts(db, profile),
         "agenda": await planning.agenda(db, profile, today, days),
+        "summary": await planning.account_summary(db, account.id),
     }

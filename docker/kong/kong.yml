@@ -2,7 +2,7 @@ _format_version: "3.0"
 
 services:
   - name: babylanguage
-    url: http://app:8000
+    url: http://app:8001
     read_timeout: 300000
     write_timeout: 300000
     routes:
@@ -13,7 +13,7 @@ services:
       - name: web
         paths: ["/"]
         strip_path: false
-        preserve_host: true  # otherwise the app sees "app:8000" as the host
+        preserve_host: true  # otherwise the app sees "app:8001" as the host
     plugins:
       - name: rate-limiting
         config:

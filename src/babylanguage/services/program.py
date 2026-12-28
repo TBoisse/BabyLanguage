@@ -1,0 +1,330 @@
+"""One-month training program of a profile: exercises drawn from the texts chosen at the
+start, in quantities set by the level."""
+
+import asyncio
+import random
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from itertools import chain, zip_longest
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from babylanguage.models import (
+    Extraction,
+    ExtractionStatus,
+    Profile,
+    Program,
+    ProgramBlank,
+    ProgramItem,
+    ProgramPass,
+)
+from babylanguage.nlp.exercises import Gap, Sentence, pick_sentences
+from babylanguage.services import learning
+from babylanguage.training import (
+    MAX_ATTEMPTS,
+    MAX_LISTENS,
+    SENTENCE_KINDS,
+    TARGETS,
+    ExerciseKind,
+    Level,
+    blank_count,
+    daily_quota,
+)
+
+
+class ProgramError(ValueError):
+    """The program cannot be started (message shown to the user)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    id: int
+    title: str
+    word_count: int
+    sentences: int  # usable for every kind of exercise
+
+
+@dataclass(frozen=True, slots=True)
+class KindProgress:
+    done: int
+    total: int
+    done_today: int
+    quota: int  # passes planned today, done or not
+
+    @property
+    def left_today(self) -> int:
+        return max(0, self.quota - self.done_today)
+
+
+@dataclass(frozen=True, slots=True)
+class Exercise:
+    item: ProgramItem
+    number: int  # which pass over this item is next (1 = first)
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    """Part of today's training."""
+
+    key: str  # "vocabulary" or an `ExerciseKind`
+    done: int
+    total: int
+    overall: KindProgress | None = None  # over the whole program
+
+    @property
+    def left(self) -> int:
+        return max(0, self.total - self.done)
+
+
+def enabled_kinds(profile: Profile) -> list[ExerciseKind]:
+    return [kind for kind in ExerciseKind if getattr(profile, f"train_{kind.value}")]
+
+
+def needs_program(profile: Profile, program: Program | None) -> bool:
+    """No training at all, vocabulary included, before the texts are chosen (user's decision);
+    nothing to choose when only vocabulary is switched on."""
+    return program is None and bool(enabled_kinds(profile))
+
+
+async def get_program(db: AsyncSession, profile: Profile) -> Program | None:
+    return await db.scalar(select(Program).where(Program.profile_id == profile.id))
+
+
+def _usable_texts(profile: Profile):
+    return (
+        select(Extraction)
+        .where(
+            Extraction.profile_id == profile.id,
+            Extraction.status == ExtractionStatus.DONE,
+            Extraction.segments.is_not(None),
+        )
+        .order_by(Extraction.created_at.desc())
+    )
+
+
+async def candidates(db: AsyncSession, profile: Profile) -> list[Candidate]:
+    """Analysed texts the user can choose from."""
+    texts = (await db.scalars(_usable_texts(profile))).all()
+
+    def count() -> list[Candidate]:
+        return [
+            Candidate(
+                e.id,
+                e.display_title,
+                e.word_count,
+                sum(s.fillable for s in pick_sentences(e.segments or [], profile.source_lang)),
+            )
+            for e in texts
+        ]
+
+    return await asyncio.to_thread(count)
+
+
+def draw_sentences(per_text: list[list[Sentence]], count: int) -> list[Sentence]:
+    """Random sentences for one kind of exercise, evenly drawn from the texts."""
+    shuffled = [random.sample(found, len(found)) for found in per_text]
+    rounds = chain.from_iterable(zip_longest(*shuffled))
+    # The same sentence may be in several texts.
+    pool = list({s.text.casefold(): s for s in rounds if s is not None}.values())
+    if len(pool) < count:
+        raise ProgramError(
+            f"Ces textes ne contiennent que {len(pool)} phrases utilisables, "
+            f"il en faut au moins {count}."
+        )
+    return pool[:count]
+
+
+def draw_blanks(sentence: Sentence) -> list[Gap]:
+    """Words to find in a sentence, in order."""
+    count = min(blank_count(sentence.words), len(sentence.gaps))
+    return sorted(random.sample(sentence.gaps, count), key=lambda gap: gap.start)
+
+
+async def create_program(
+    db: AsyncSession, profile: Profile, level: Level, extraction_ids: Iterable[int], today: date
+) -> Program:
+    """Every exercise is drawn now, for the whole program, even for the parts switched off
+    (they can be switched on later)."""
+    targets = TARGETS[level]
+    text_count = targets[ExerciseKind.READING].items
+    ids = set(extraction_ids)
+    texts = (await db.scalars(_usable_texts(profile).where(Extraction.id.in_(ids)))).all()
+    if len(ids) != text_count or len(texts) != text_count:
+        raise ProgramError(f"Choisir {text_count} textes analysés.")
+    code = profile.source_lang
+    per_text = await asyncio.to_thread(
+        lambda: [pick_sentences(e.segments or [], code) for e in texts]
+    )
+    # Independent draws (user's decision): a sentence may be used by several kinds.
+    fillable = [[s for s in found if s.fillable] for found in per_text]
+    drawn = {
+        kind: draw_sentences(
+            fillable if kind == ExerciseKind.WRITING else per_text, targets[kind].items
+        )
+        for kind in SENTENCE_KINDS
+    }
+
+    program_id = await db.scalar(
+        insert(Program)
+        .values(profile_id=profile.id, started_on=today, level=level)
+        .on_conflict_do_nothing(index_elements=["profile_id"])
+        .returning(Program.id)
+    )
+    if program_id is None:
+        raise ProgramError("Un programme est déjà en cours.")
+    db.add_all(
+        ProgramItem(
+            program_id=program_id, kind=ExerciseKind.READING, position=i, extraction_id=e.id
+        )
+        for i, e in enumerate(texts)
+    )
+    items = [
+        (ProgramItem(program_id=program_id, kind=kind, position=i, sentence=s.text), s)
+        for kind, chosen in drawn.items()
+        for i, s in enumerate(chosen)
+    ]
+    db.add_all(item for item, _ in items)
+    await db.flush()  # item ids
+    db.add_all(
+        ProgramBlank(item_id=item.id, start=gap.start, end=gap.end, lemma_id=gap.lemma_id)
+        for item, sentence in items
+        if item.kind == ExerciseKind.WRITING
+        for gap in draw_blanks(sentence)
+    )
+    await db.commit()
+    return await db.get_one(Program, program_id)
+
+
+async def delete_program(db: AsyncSession, profile: Profile) -> None:
+    await db.execute(delete(Program).where(Program.profile_id == profile.id))
+    await db.commit()
+
+
+async def progress(
+    db: AsyncSession, program: Program, today: date
+) -> dict[ExerciseKind, KindProgress]:
+    rows = await db.execute(
+        select(ProgramItem.kind, func.count(), func.count().filter(ProgramPass.day == today))
+        .join(ProgramPass, ProgramPass.item_id == ProgramItem.id)
+        .where(ProgramItem.program_id == program.id)
+        .group_by(ProgramItem.kind)
+    )
+    counts = {kind: (done, done_today) for kind, done, done_today in rows.tuples()}
+    result = {}
+    for kind, target in TARGETS[program.level].items():
+        done, done_today = counts.get(kind, (0, 0))
+        quota = daily_quota(target.total, done, done_today, program.started_on, today)
+        result[kind] = KindProgress(done, target.total, done_today, quota)
+    return result
+
+
+async def training_steps(db: AsyncSession, profile: Profile, today: date) -> list[Step]:
+    """Today's training, in order: parts switched on in the profile."""
+    program = await get_program(db, profile)
+    if needs_program(profile, program):
+        return []
+    steps = []
+    if profile.train_vocabulary:
+        study = await learning.preview(db, profile, today)
+        steps.append(Step("vocabulary", study.done, study.total))
+    if program:
+        by_kind = await progress(db, program, today)
+        for kind in enabled_kinds(profile):
+            p = by_kind[kind]
+            steps.append(Step(kind.value, min(p.done_today, p.quota), p.quota, p))
+    return steps
+
+
+async def next_exercise(db: AsyncSession, program: Program, kind: ExerciseKind) -> Exercise | None:
+    """Least practised item: all of them are gone through once before any comes back.
+    The daily quota is what ends the program: the total is not always a multiple of the number
+    of items, some of them then get one more pass."""
+    passes = func.count(ProgramPass.id)
+    row = (
+        await db.execute(
+            select(ProgramItem, passes)
+            .outerjoin(ProgramPass, ProgramPass.item_id == ProgramItem.id)
+            .where(ProgramItem.program_id == program.id, ProgramItem.kind == kind)
+            .group_by(ProgramItem.id)
+            .order_by(passes, ProgramItem.position)
+            .limit(1)
+        )
+    ).first()
+    return Exercise(row[0], row[1] + 1) if row else None
+
+
+async def get_item(db: AsyncSession, profile: Profile, item_id: int) -> ProgramItem | None:
+    return await db.scalar(
+        select(ProgramItem)
+        .join(Program, Program.id == ProgramItem.program_id)
+        .where(ProgramItem.id == item_id, Program.profile_id == profile.id)
+    )
+
+
+async def get_blanks(db: AsyncSession, item: ProgramItem) -> list[ProgramBlank]:
+    """Words to find in the sentence, in order."""
+    return list(
+        await db.scalars(
+            select(ProgramBlank).where(ProgramBlank.item_id == item.id).order_by(ProgramBlank.start)
+        )
+    )
+
+
+async def _lock_pass(db: AsyncSession, item: ProgramItem, number: int) -> bool:
+    """Locks the item; False when `number` is not its next pass (exercise sent twice, or
+    already done in another tab)."""
+    await db.refresh(item, with_for_update=True)
+    done = await db.scalar(select(func.count()).where(ProgramPass.item_id == item.id))
+    return number == done + 1
+
+
+def _add_pass(db: AsyncSession, item: ProgramItem, number: int, today: date) -> None:
+    db.add(ProgramPass(item_id=item.id, number=number, day=today))
+    item.attempts = item.listens = 0
+
+
+async def record_pass(db: AsyncSession, item: ProgramItem, number: int, today: date) -> bool:
+    """Records pass `number` over a text; False when it is not the next one."""
+    if not await _lock_pass(db, item, number):
+        return False
+    _add_pass(db, item, number, today)
+    await db.commit()
+    return True
+
+
+async def record_attempt(
+    db: AsyncSession, item: ProgramItem, number: int, correct: bool, today: date
+) -> int | None:
+    """Counts an answer and returns the attempts left: 0 once the pass is over (right answer
+    or last attempt, the pass is then recorded). None when `number` is not the next pass."""
+    if not await _lock_pass(db, item, number):
+        return None
+    item.attempts += 1
+    left = 0 if correct else max(0, MAX_ATTEMPTS - item.attempts)
+    if left == 0:
+        _add_pass(db, item, number, today)
+    await db.commit()
+    return left
+
+
+async def record_listen(db: AsyncSession, item: ProgramItem, number: int) -> int | None:
+    """Counts a playback and returns how many are left; None when `number` is not the next
+    pass."""
+    if not await _lock_pass(db, item, number):
+        return None
+    item.listens = min(MAX_LISTENS, item.listens + 1)
+    left = MAX_LISTENS - item.listens
+    await db.commit()
+    return left
+
+
+async def uses_extractions(db: AsyncSession, extraction_ids: Iterable[int]) -> bool:
+    """Whether a program reads one of these texts (it must not be deleted meanwhile)."""
+    return bool(
+        await db.scalar(
+            select(func.count()).where(ProgramItem.extraction_id.in_(list(extraction_ids)))
+        )
+    )

@@ -1,4 +1,4 @@
-from babylanguage.services.dictionary import clean_display, normalize, parse_entry
+from babylanguage.services.dictionary import clean_display, normalize, parse_entry, parse_places
 
 
 def test_normalize():
@@ -48,3 +48,81 @@ def test_clean_display():
 
 def test_non_english_entries_ignored():
     assert list(parse_entry({"word": "chien", "lang_code": "fr", "senses": []})) == []
+
+
+def _place_entry(word, categories, translations, sense_translations=()):
+    return {
+        "word": word,
+        "pos": "name",
+        "lang_code": "en",
+        "translations": list(translations),
+        "senses": [
+            {"categories": [{"name": c} for c in categories], "translations": []},
+            {"categories": [], "translations": list(sense_translations)},
+        ],
+    }
+
+
+def _places(entry):
+    return {(p.lang, p.key): p.lemma for p in parse_places(entry)}
+
+
+def test_parse_places_keeps_city_names():
+    entry = _place_entry(
+        "Moscow",
+        ["Cities in Russia", "National capitals"],
+        [
+            {"lang_code": "es", "word": "Moscú", "sense": "capital city of Russia"},
+            {"lang_code": "ru", "word": "Москва́", "sense": "capital city of Russia"},
+            {"lang_code": "ja", "word": "モスクワ", "sense": "capital city of Russia"},
+            {"lang_code": "it", "word": "impero romano", "sense": "capital city of Russia"},
+        ],
+        # Table attached to the wrong sense by kaikki: still kept (judged by its label).
+        [{"lang_code": "fr", "word": "Moscou", "sense": "a name of a town in the USA"}],
+    )
+    places = _places(entry)
+    assert places[("en", "moscow")] == "Moscow"
+    assert places[("es", "moscú")] == "Moscú"
+    assert places[("ru", "москва")] == "Москва"  # stress mark removed
+    assert places[("ja", "モスクワ")] == "モスクワ"
+    assert places[("fr", "moscou")] == "Moscou"
+    assert not any(lang == "it" for lang, _ in places)  # lowercase: another sense
+
+
+def test_parse_places_strips_article_and_label_filters():
+    entry = _place_entry(
+        "Japan",
+        ["Countries in Asia"],
+        [
+            {"lang_code": "fr", "word": "le Japon", "sense": "a country in East Asia"},
+            {"lang_code": "el", "word": "Κύπρος", "sense": "island or country"},
+            {"lang_code": "pt", "word": "Tejo", "sense": "river"},
+        ],
+    )
+    places = _places(entry)
+    assert places[("fr", "japon")] == "Japon"
+    assert ("el", "κύπρος") in places  # "country" wins over "island"
+    assert ("pt", "tejo") not in places
+
+
+def test_parse_places_given_name_entries():
+    anna = _place_entry(
+        "Anna",
+        ["English given names", "Cities in Illinois, USA"],
+        [{"lang_code": "es", "word": "Ana", "sense": "biblical prophetess"}],
+    )
+    assert _places(anna) == {}  # nothing translated as a place: not even the English name
+    paris = _place_entry(
+        "Paris",
+        ["English female given names", "Cities in France"],
+        [
+            {"lang_code": "es", "word": "París", "sense": "capital of France"},
+            {"lang_code": "fr", "word": "Pâris", "sense": "Trojan prince"},
+        ],
+    )
+    assert _places(paris) == {("en", "paris"): "Paris", ("es", "parís"): "París"}
+
+
+def test_parse_places_requires_a_place_category():
+    entry = _place_entry("Hokkaido", ["Islands"], [{"lang_code": "ja", "word": "北海道"}])
+    assert _places(entry) == {}

@@ -11,20 +11,24 @@ Synchronous and expensive functions: call them through `asyncio.to_thread` from 
 import math
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 
 import spacy
 from spacy.language import Language as SpacyLanguage
-from wordfreq import get_frequency_dict
+from wordfreq import get_frequency_dict, word_frequency
 
 from babylanguage.languages import get_language
-from babylanguage.nlp import japanese
+from babylanguage.nlp import japanese, spanish
 from babylanguage.nlp.detection import language_spans
+from babylanguage.nlp.lexicon import Lexicon
+from babylanguage.nlp.normalize import normalize
 from babylanguage.nlp.rules import RuleContext, Word, apply_rules
 
 _CHUNK_CHARS = 4000
+# Longest place name looked up: 4 words and the spaces/hyphens between them.
+_MAX_PLACE_UNITS = 7
 _SENTENCE_END = re.compile(r"(?<=[.!?。！？\n])")
 
 
@@ -80,8 +84,13 @@ def from_wordfreq(form: str, code: str) -> str:
 
 
 def zipf(lemma: str, code: str) -> float:
-    """Frequency of the word in the language (Zipf scale, 0 when unknown)."""
-    freq = _frequencies(code).get(wordfreq_key(lemma, code), 0.0)
+    """Frequency of the word in the language (Zipf scale, 0 when unknown). wordfreq keys are
+    lowercase ("París" -> "parís"); multi-word place names ("Nueva York", "États-Unis") are combined by
+    wordfreq itself (not for Japanese: it would need MeCab-unidic)."""
+    key = wordfreq_key(lemma.lower(), code)
+    freq = _frequencies(code).get(key, 0.0)
+    if not freq and code != "ja" and not key.isalpha():
+        freq = word_frequency(key, code)
     return round(math.log10(freq) + 9, 3) if freq > 0 else 0.0
 
 
@@ -107,11 +116,38 @@ def _chunks(text: str) -> Iterator[str]:
         yield buffer
 
 
-def _spacy_units(text: str, code: str) -> Iterator[Unit]:
+def _token_analyses(
+    tokens: list, code: str, nlp: SpacyLanguage, lexicon: Lexicon | None = None
+) -> list[tuple[str, str]]:
+    """(lemma, part of speech) of each token, with the per-language corrections that must
+    happen before grouping (a corrected auxiliary must still be grouped with its verb)."""
+    analyses = [(t.lemma_ or t.text, t.pos_) for t in tokens]
+    if code == "es":
+        frequency = lambda w: zipf(w, code)  # noqa: E731
+        # A single word (frequency list): no context, the tagger guesses.
+        isolated = sum(not t.is_space and not t.is_punct for t in tokens) == 1
+        for i, token in enumerate(tokens):
+            lemma = spanish.vosotros_lemma(token, nlp, frequency)
+            if lemma is not None:
+                pos = "AUX" if lemma in spanish.AUXILIARIES else "VERB"
+                analyses[i] = (lemma, pos)
+            lemma, pos = analyses[i]
+            fixed = spanish.corrected_lemma(
+                token.text, lemma, pos, nlp, frequency, isolated=isolated, lexicon=lexicon
+            )
+            # No valid lemma: not a vocabulary word (dropped by `keep_content_words`).
+            analyses[i] = (fixed, pos) if fixed is not None else (lemma, "X")
+    return analyses
+
+
+def _spacy_units(text: str, code: str, lexicon: Lexicon | None = None) -> Iterator[Unit]:
     """Same idea as for Japanese: auxiliaries right before a verb form a single unit with
     the verb ("a mangé", "has been eating", "έχω φάει")."""
-    for doc in get_nlp(code).pipe(_chunks(text), batch_size=16):
+    nlp = get_nlp(code)
+    for doc in nlp.pipe(_chunks(text), batch_size=16):
         tokens = list(doc)
+        analyses = _token_analyses(tokens, code, nlp, lexicon)
+        pos = [p for _lemma, p in analyses]
         i = 0
         while i < len(tokens):
             token = tokens[i]
@@ -120,34 +156,76 @@ def _spacy_units(text: str, code: str) -> Iterator[Unit]:
                 i += 1
                 continue
             end = i
-            if token.pos_ == "AUX":
+            if pos[i] == "AUX":
                 j = i
-                while j + 1 < len(tokens) and tokens[j].pos_ == "AUX":
+                while j + 1 < len(tokens) and pos[j] == "AUX":
                     j += 1
-                if tokens[j].pos_ == "VERB" and j > i:
+                if pos[j] == "VERB" and j > i:
                     end = j
             head = tokens[end]
             text_ = "".join(t.text_with_ws for t in tokens[i:end]) + head.text
             if token.is_punct or head.is_punct:
                 yield Unit(text_, None, "PUNCT")
             else:
-                yield Unit(text_, head.lemma_ or head.text, head.pos_)
+                yield Unit(text_, *analyses[end])
             if head.whitespace_:
                 yield Unit(head.whitespace_, None, "SPACE")
             i = end + 1
 
 
-def units(text: str, code: str) -> Iterator[Unit]:
+def units(text: str, code: str, lexicon: Lexicon | None = None) -> Iterator[Unit]:
     if code == "ja":
         for u in japanese.units(text):
             yield Unit(u.text, u.lemma, u.pos)
     else:
-        yield from _spacy_units(text, code)
+        yield from _spacy_units(text, code, lexicon)
 
 
-def analyze(text: str, source: str, target: str) -> ExtractionResult:
+def _capitalised(text: str) -> bool:
+    """Starts with a capital letter, or with a character without case (Japanese)."""
+    return bool(text) and not text[0].islower()
+
+
+def _match_place(
+    found: list[Unit], i: int, places: Mapping[str, str], code: str
+) -> tuple[int, str] | None:
+    """Longest city/country name starting at `found[i]`: (index of its last unit, stored
+    lemma). Compared on the surface form ("San Petersburgo") and on the lemmas (Москве ->
+    москва). The name must start and end with a capital ("Río de Janeiro") and contain a
+    proper noun, so "Nice to meet you" or a capitalised common noun is not a place."""
+    if found[i].lemma is None or not _capitalised(found[i].text):
+        return None
+    best = None
+    surface = lemmas = ""
+    has_proper_noun = False
+    for j in range(i, min(len(found), i + _MAX_PLACE_UNITS)):
+        unit = found[j]
+        if "\n" in unit.text:
+            break
+        surface += unit.text
+        lemmas += unit.text if unit.lemma is None else unit.lemma
+        if unit.lemma is None:  # space or hyphen: cannot end a name
+            continue
+        has_proper_noun |= unit.pos == "PROPN"
+        if not has_proper_noun or not _capitalised(unit.text):
+            continue
+        lemma = places.get(normalize(surface, code)) or places.get(normalize(lemmas, code))
+        if lemma is not None:
+            best = (j, lemma)
+    return best
+
+
+def analyze(
+    text: str,
+    source: str,
+    target: str,
+    places: Mapping[str, str] | None = None,
+    lexicon: Lexicon | None = None,
+) -> ExtractionResult:
     """Raises WrongLanguageError when the text is not mostly in the source language.
-    Passages in another language become neutral segments."""
+    Passages in another language become neutral segments. `places` ({normalised key:
+    lemma}, see `services.places`): cities and countries counted as words. `lexicon`: words
+    of the dictionary (see `services.lexicon`), used by the lemma corrections."""
     ctx = RuleContext(source, target)
     result = ExtractionResult()
     prev: Unit | None = None
@@ -156,10 +234,20 @@ def analyze(text: str, source: str, target: str) -> ExtractionResult:
         if not in_source:
             result.segments.append(Segment(part))
             continue
-        for unit in units(part, source):
+        found = list(units(part, source, lexicon))
+        i = 0
+        while i < len(found):
+            unit = found[i]
+            i += 1
             if unit.lemma is None:
                 result.segments.append(Segment(unit.text, pos=unit.pos))
                 continue
+            place = _match_place(found, i - 1, places, source) if places else None
+            if place is not None:
+                last, lemma = place
+                surface = "".join(u.text for u in found[i - 1 : last + 1])
+                unit = Unit(surface, lemma, "PROPN")
+                i = last + 1
             word = apply_rules(
                 Word(
                     text=unit.text,
@@ -167,6 +255,7 @@ def analyze(text: str, source: str, target: str) -> ExtractionResult:
                     pos=unit.pos,
                     prev_lemma=prev.lemma if prev else None,
                     prev_pos=prev.pos if prev else None,
+                    place=place is not None,
                 ),
                 ctx,
             )
@@ -184,13 +273,21 @@ def analyze(text: str, source: str, target: str) -> ExtractionResult:
     return result
 
 
-def extract_words(text: str, source: str, target: str) -> ExtractionResult:
-    return analyze(text, source, target)
+def extract_words(
+    text: str,
+    source: str,
+    target: str,
+    places: Mapping[str, str] | None = None,
+    lexicon: Lexicon | None = None,
+) -> ExtractionResult:
+    return analyze(text, source, target, places, lexicon)
 
 
-def analyze_form(form: str, code: str, ctx: RuleContext) -> Word | None:
+def analyze_form(
+    form: str, code: str, ctx: RuleContext, lexicon: Lexicon | None = None
+) -> Word | None:
     """Analysis of an isolated form (frequency seed): a single word is expected."""
-    found = [u for u in units(form, code) if u.pos not in ("SPACE", "PUNCT")]
+    found = [u for u in units(form, code, lexicon) if u.pos not in ("SPACE", "PUNCT")]
     if len(found) != 1 or found[0].lemma is None:
         return None
     unit = found[0]

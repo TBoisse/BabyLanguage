@@ -12,8 +12,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from itertools import chain
 
-# Only categories kept (Universal POS). Proper nouns, determiners, prepositions,
-# pronouns, auxiliaries, etc. are excluded.
+# Only categories kept (Universal POS). Proper nouns (except places, see `Word.place`),
+# determiners, prepositions, pronouns, auxiliaries, etc. are excluded.
 KEPT_POS = frozenset({"NOUN", "ADJ", "VERB", "ADV"})
 
 
@@ -25,6 +25,7 @@ class Word:
     reading: str | None = None
     prev_lemma: str | None = None  # minimal context for rules that need it
     prev_pos: str | None = None
+    place: bool = False  # city/country from the gazetteer: kept, capitalised lemma
 
     def with_(self, **changes) -> "Word":
         return replace(self, **changes)
@@ -81,12 +82,14 @@ def apply_rules(word: Word, ctx: RuleContext) -> Word | None:
 
 @rule()
 def keep_content_words(word: Word, ctx: RuleContext) -> Word | None:
-    return word if word.pos in KEPT_POS else None
+    return word if word.pos in KEPT_POS or word.place else None
 
 
 @rule()
 def normalize_lemma(word: Word, ctx: RuleContext) -> Word | None:
-    lemma = word.lemma.strip().strip("'’-").lower()
+    lemma = word.lemma.strip().strip("'’-")
+    if not word.place:
+        lemma = lemma.lower()
     if not lemma or len(lemma) > 64:
         return None
     if any(c.isdigit() for c in lemma) or not any(c.isalpha() for c in lemma):

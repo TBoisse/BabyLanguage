@@ -6,6 +6,10 @@ a translation table into dozens of languages; it is used as a pivot: `chien` (fr
 chien -> dog, 犬 -> chien… for all 72 pairs, offline and under a free licence (CC BY-SA).
 Senses are ranked by popularity (frequency of the English word + table size, since common
 senses are translated into many more languages).
+
+The same dump gives the place gazetteer (`place_names`): English entries filed under city or
+country categories ("Cities in Russia", "National capitals"…) and the capitalised names in
+their translation tables (Moscow -> Moscou, Moscú, Москва, モスクワ…).
 """
 
 import gzip
@@ -13,11 +17,10 @@ import io
 import logging
 import math
 import re
-import unicodedata
 import urllib.request
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from itertools import batched
+from itertools import batched, chain
 from pathlib import Path
 
 import orjson
@@ -26,27 +29,48 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from babylanguage.languages import LANGUAGES
-from babylanguage.models import DictionarySense, DictionaryTerm, Lemma, Translation
+from babylanguage.models import DictionarySense, DictionaryTerm, Lemma, PlaceName, Translation
+from babylanguage.nlp.normalize import canonical, normalize
 from babylanguage.nlp.pipeline import zipf
 
 log = logging.getLogger(__name__)
 
 KAIKKI_URL = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz"
 MAX_TRANSLATIONS = 3
+# A word only translated inside a fixed phrase (acerca de, debido a, depender de): the phrase
+# translation is used when no direct sense has one.
+_PHRASE_PARTICLES = ("de", "a", "en", "con", "por", "que", "se")
 _CODE_ALIASES = {"no": "nb"}  # old "Norwegian" tables without the bokmål distinction
-_POS = {"NOUN": "noun", "VERB": "verb", "ADJ": "adj", "ADV": "adv"}
-_STRESS = {"́", "̀"}  # stress marks used by Russian dictionaries
+_POS = {"NOUN": "noun", "VERB": "verb", "ADJ": "adj", "ADV": "adv", "PROPN": "name"}
 # Translations tagged like this in Wiktionary: not something to show a learner.
 _EXCLUDED_TAGS = frozenset({"vulgar", "offensive", "derogatory", "slur", "obscene"})
 
 
-def normalize(word: str, lang: str) -> str:
-    """Lookup form: comparable with a lemma produced by spaCy/MeCab."""
-    word = unicodedata.normalize("NFC", word.strip())
-    if lang == "ru":
-        word = "".join(c for c in unicodedata.normalize("NFD", word) if c not in _STRESS)
-        word = unicodedata.normalize("NFC", word).replace("ё", "е").replace("Ё", "Е")
-    return word if lang == "ja" else word.lower()
+__all__ = ["normalize"]  # re-exported: historical import path
+
+# Wiktionary categories of cities and countries ("Cities in Russia", "Countries in Europe",
+# "National capitals", "Provincial capitals in Spain"…). Villages, rivers, regions are left out.
+_PLACE_CATEGORY = re.compile(r"^(Countries|Cities|Towns|Megacities)\b|\bcapitals\b|^Capital cities")
+# Translation tables are labelled by sense ("capital of France", "male given name"). kaikki
+# often attaches a table to the wrong sense (Berlin's to the state, New York's to the state),
+# so tables are judged by their label, not by the sense holding them.
+_PLACE_GLOSS = re.compile(
+    r"\b(country|countries|city|cities|capital|town|state|kingdom|republic|nation|"
+    r"municipality|commune|port|metropolis)\b",
+    re.I,
+)
+_NOT_PLACE_GLOSS = re.compile(
+    r"\b(given|surname|names?|month|prophet|prophetess|prince|princess|queen|king|emperor|"
+    r"gods?|goddess|deity|mythology|biblical|saint|person|character|asteroid|planet|"
+    r"typeface|protocol|government|university|army|team|club|company|attributive|adjective|"
+    r"demonym|inhabitants?|language|lake|river|mountain|island|archipelago|sea|ocean)\b",
+    re.I,
+)
+_PERSON_CATEGORY = re.compile(r"given names|surnames")
+# Leading article of some translations ("le Japon", "o Brasil").
+_ARTICLE = re.compile(
+    r"^(le|la|les|l'|el|los|las|il|lo|gli|i|o|a|os|as|η|ο|το|οι|τα)\s*(?=[^\W\d_])", re.I
+)
 
 
 _MARKUP = re.compile(r"\[\d+\]|\^\(\([^)]*\)\)|\^\([^)]*\)|\(please verify\)")
@@ -64,6 +88,13 @@ class ParsedSense:
     gloss: str
     weight: float
     terms: list[tuple[str, str, str]]  # (language, normalised term, display form)
+
+
+@dataclass(slots=True, frozen=True)
+class ParsedPlace:
+    lang: str
+    key: str  # normalised lookup form
+    lemma: str  # stored base form
 
 
 def _open(source: str) -> io.TextIOBase:
@@ -116,24 +147,81 @@ def parse_entry(entry: dict) -> Iterator[ParsedSense]:
         yield ParsedSense(en_word[:128], (entry.get("pos") or "")[:16], gloss[:512], weight, terms)
 
 
-def parse_dump(source: str) -> Iterator[ParsedSense]:
+def _categories(sense: dict) -> Iterator[str]:
+    for category in sense.get("categories") or ():
+        yield category.get("name", "") if isinstance(category, dict) else category
+
+
+def _is_place_gloss(gloss: str, person: bool) -> bool:
+    if _PLACE_GLOSS.search(gloss):
+        return True
+    return not person and not _NOT_PLACE_GLOSS.search(gloss)
+
+
+def parse_places(entry: dict) -> Iterator[ParsedPlace]:
+    """City/country names of an English entry filed under a city/country category, in every
+    supported language. The same entry often mixes a given name and a small town ("Anna":
+    Анна translates the given name, not Anna, Illinois): tables labelled as something else
+    than a place are skipped, and only capitalised forms are kept ("impero romano" in the
+    table of Rome), without a leading article ("le Japon")."""
+    if entry.get("lang_code") != "en" or entry.get("pos") != "name" or not entry.get("word"):
+        return
+    senses = entry.get("senses") or []
+    if not any(_PLACE_CATEGORY.search(c) for s in senses for c in _categories(s)):
+        return
+    # Entry that is also a given name or a surname: only tables explicitly about a place.
+    person = any(_PERSON_CATEGORY.search(c) for s in senses for c in _categories(s))
+    items = [
+        item
+        for item in chain(
+            entry.get("translations") or [], *(s.get("translations") or [] for s in senses)
+        )
+        if _is_place_gloss(item.get("sense") or "", person)
+    ]
+    places: list[ParsedPlace] = []
+    for item in items:
+        code = item.get("lang_code") or item.get("code") or ""
+        code = _CODE_ALIASES.get(code, code)
+        word = canonical(clean_display(item.get("word") or ""), code)
+        if word[:1].islower():
+            word = _ARTICLE.sub("", word, count=1)
+        if code not in LANGUAGES or code == "en" or not word or len(word) > 64:
+            continue
+        if len(word.split()) > 4 or (code != "ja" and not word[0].isupper()):
+            continue
+        places.append(ParsedPlace(code, normalize(word, code), word))
+    # Untranslated places are minor ones, too often homonyms of a given name or a month.
+    if places:
+        yield ParsedPlace("en", normalize(entry["word"], "en"), entry["word"])
+        yield from places
+
+
+def parse_dump(source: str) -> Iterator[ParsedSense | ParsedPlace]:
     with _open(source) as lines:
         for line in lines:
             if '"translations"' not in line:  # the vast majority of lines: fast path
                 continue
-            yield from parse_entry(orjson.loads(line))
+            entry = orjson.loads(line)
+            yield from parse_entry(entry)
+            yield from parse_places(entry)
 
 
-async def import_dictionary(db: AsyncSession, senses: Iterable[ParsedSense]) -> int:
-    """Replaces the dictionary. `senses` is consumed in batches (a separate thread is advised)."""
+async def import_dictionary(db: AsyncSession, items: Iterable[ParsedSense | ParsedPlace]) -> int:
+    """Replaces the dictionary and the place gazetteer. `items` is consumed in batches (a
+    separate thread is advised)."""
     await db.execute(delete(DictionaryTerm))
     await db.execute(delete(DictionarySense))
+    await db.execute(delete(PlaceName))
     connection = await (await db.connection()).get_raw_connection()
     raw = connection.driver_connection  # asyncpg: COPY is much faster than INSERTs
     sense_id = 0
-    for chunk in batched(senses, 5000):
+    places: dict[tuple[str, str], str] = {}  # first spelling wins (small: a few thousand)
+    for chunk in batched(items, 5000):
         sense_rows, term_rows = [], []
         for sense in chunk:
+            if isinstance(sense, ParsedPlace):
+                places.setdefault((sense.lang, sense.key[:128]), sense.lemma[:128])
+                continue
             sense_id += 1
             sense_rows.append((sense_id, sense.en_word, sense.pos, sense.gloss, sense.weight))
             term_rows.extend(
@@ -150,6 +238,11 @@ async def import_dictionary(db: AsyncSession, senses: Iterable[ParsedSense]) -> 
             records=term_rows,
             columns=["sense_id", "lang", "term", "display", "position"],
         )
+    await raw.copy_records_to_table(
+        "place_names",
+        records=[(lang, key, lemma) for (lang, key), lemma in places.items()],
+        columns=["language_code", "key", "lemma"],
+    )
     await db.execute(
         text("SELECT setval('dictionary_senses_id_seq', GREATEST(:n, 1))"), {"n": sense_id}
     )
@@ -162,8 +255,12 @@ async def translate(
 ) -> dict[int, str]:
     """Translations of lemmas (id, text, universal POS) from `language` into `target`."""
     by_term: dict[str, list[tuple[int, str]]] = {}
+    phrases: dict[str, list[tuple[int, str]]] = {}
     for lemma_id, lemma_text, pos in lemmas:
-        by_term.setdefault(normalize(lemma_text, language), []).append((lemma_id, pos))
+        term = normalize(lemma_text, language)
+        by_term.setdefault(term, []).append((lemma_id, pos))
+        for particle in _PHRASE_PARTICLES:
+            phrases.setdefault(f"{term} {particle}", []).append((lemma_id, pos))
     if not by_term:
         return {}
 
@@ -171,24 +268,30 @@ async def translate(
         select(DictionaryTerm.term, DictionarySense.id, DictionarySense.weight)
         .add_columns(DictionarySense.pos, DictionarySense.en_word)
         .join(DictionarySense, DictionarySense.id == DictionaryTerm.sense_id)
-        .where(DictionaryTerm.lang == language, DictionaryTerm.term.in_(list(by_term)))
+        .where(
+            DictionaryTerm.lang == language,
+            DictionaryTerm.term.in_([*by_term, *phrases]),
+        )
     )
-    candidates: dict[int, list[tuple[float, int, str]]] = {}
+    # lemma id -> ([direct senses], [phrase senses]), each (score, sense id, English word)
+    candidates: dict[int, tuple[list, list]] = {}
     for term, sense_id, weight, sense_pos, en_word in rows.tuples():
-        for lemma_id, pos in by_term[term]:
+        phrase = term not in by_term
+        for lemma_id, pos in (phrases if phrase else by_term)[term]:
             score = weight + (3.0 if _POS.get(pos) == sense_pos else 0.0)
-            candidates.setdefault(lemma_id, []).append((score, sense_id, en_word))
-    for senses in candidates.values():
-        senses.sort(key=lambda s: -s[0])
-        del senses[6:]
+            candidates.setdefault(lemma_id, ([], []))[phrase].append((score, sense_id, en_word))
+    for groups in candidates.values():
+        for senses in groups:
+            senses.sort(key=lambda s: -s[0])
+            del senses[6:]
 
     displays: dict[int, list[str]] = {}
     if target == "en":
-        for senses in candidates.values():
-            for _, sense_id, en_word in senses:
+        for groups in candidates.values():
+            for _, sense_id, en_word in chain(*groups):
                 displays.setdefault(sense_id, [en_word])
     else:
-        sense_ids = {s[1] for senses in candidates.values() for s in senses}
+        sense_ids = {s[1] for groups in candidates.values() for s in chain(*groups)}
         for chunk in batched(sense_ids, 5000):
             rows = await db.execute(
                 select(DictionaryTerm.sense_id, DictionaryTerm.display)
@@ -200,14 +303,17 @@ async def translate(
                     displays[sense_id].append(display)
 
     result: dict[int, str] = {}
-    for lemma_id, senses in candidates.items():
-        chosen: list[str] = []
-        for _, sense_id, _ in senses:
-            for display in displays.get(sense_id, []):
-                if display.casefold() not in {c.casefold() for c in chosen}:
-                    chosen.append(display)
-        if chosen:
-            result[lemma_id] = ", ".join(chosen[:MAX_TRANSLATIONS])[:255]
+    for lemma_id, groups in candidates.items():
+        # Phrase senses only when no direct sense is translated (acerca -> "à propos de").
+        for senses in groups:
+            chosen: list[str] = []
+            for _, sense_id, _ in senses:
+                for display in displays.get(sense_id, []):
+                    if display.casefold() not in {c.casefold() for c in chosen}:
+                        chosen.append(display)
+            if chosen:
+                result[lemma_id] = ", ".join(chosen[:MAX_TRANSLATIONS])[:255]
+                break
     return result
 
 

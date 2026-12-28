@@ -27,5 +27,5 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY --from=css /build/src/babylanguage/static/css ./src/babylanguage/static/css
 
 ENV PATH="/app/.venv/bin:$PATH"
-EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && fastapi run src/babylanguage/main.py --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+EXPOSE 8001
+CMD ["sh", "-c", "alembic upgrade head && fastapi run src/babylanguage/main.py --host 0.0.0.0 --port 8001 --proxy-headers --forwarded-allow-ips='*'"]

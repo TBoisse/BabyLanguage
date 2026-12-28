@@ -3,12 +3,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from babylanguage.api import router as api_router
+from babylanguage.config import get_settings
 from babylanguage.db import SessionLocal
 from babylanguage.languages import LANGUAGES
 from babylanguage.models import Extraction, ExtractionStatus, Language, SourceType
@@ -39,7 +41,7 @@ async def sync_languages() -> None:
 
 async def fail_interrupted_extractions() -> None:
     """Extractions in progress during a restart will not resume (in-memory tasks): mark
-    them as failed and delete orphaned temporary videos."""
+    them as failed and delete orphaned temporary files."""
     async with SessionLocal() as db:
         stale = (
             await db.scalars(
@@ -56,8 +58,7 @@ async def fail_interrupted_extractions() -> None:
             extraction.error = "Extraction interrompue par un redémarrage du serveur : la relancer."
         await db.commit()
     for path in uploads.upload_dir().iterdir():
-        if path.is_file():
-            path.unlink(missing_ok=True)
+        uploads.discard(path)
 
 
 @asynccontextmanager
@@ -68,6 +69,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="BabyLanguage", lifespan=lifespan)
+if origins := get_settings().cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 app.include_router(api_router)
 app.include_router(web_router)

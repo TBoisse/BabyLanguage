@@ -22,10 +22,10 @@ def test_next_degree(degree, rating, expected):
 
 def test_intervals_grow_and_are_capped():
     intervals = [srs.interval_days(d) for d in range(srs.MAX_DEGREE + 1)]
-    assert intervals[:7] == [1, 1, 3, 6, 16, 30, 30]
+    assert intervals == [1, 1, 2, 3, 5, 8, 13, 21, 30, 30, 30]  # shifted Fibonacci
     assert intervals == sorted(intervals)
     assert max(intervals) == srs.MAX_INTERVAL_DAYS
 
 
 def test_next_due():
-    assert srs.next_due(date(2026, 1, 30), 3) == date(2026, 2, 5)
+    assert srs.next_due(date(2026, 1, 30), 4) == date(2026, 2, 4)
