@@ -1,29 +1,68 @@
 {% extends "base.html" %}
 {% block title %}Apprendre · BabyLanguage{% endblock %}
 {% block content %}
-<div id="study" class="mx-auto flex min-h-[calc(100dvh-9rem)] max-w-xl flex-col md:min-h-[70dvh]">
-  <div class="h-1 overflow-hidden rounded-full bg-line"><div id="study-progress" class="h-full bg-accent transition-all" style="width:0"></div></div>
-  <p id="study-count" class="mt-2 text-right text-xs tabular-nums text-neutral-500"></p>
+{% set left = steps | sum(attribute="left") %}
+<div class="mx-auto flex max-w-xl flex-col gap-6">
+  {% if steps %}
+  <section>
+    {% if program %}
+    <p class="mb-3 text-sm text-neutral-400">{% if day <= duration %}Jour {{ day }} sur {{ duration }}{% else %}Programme de {{ duration }} jours écoulé{% endif %}</p>
+    {% endif %}
+    <ul class="flex flex-col gap-1">
+      {% for step in steps %}
+      <li>
+        <a href="/learn/{{ step.key }}" class="block rounded-lg px-3 py-2.5 hover:bg-surface">
+          <span class="flex items-baseline justify-between gap-3">
+            <span>{{ PART_LABELS[step.key] }}</span>
+            <span class="text-sm tabular-nums {{ 'text-neutral-300' if step.left else 'text-accent' }}">{% if step.total %}{{ step.done }} / {{ step.total }}{% else %}Rien aujourd'hui{% endif %}</span>
+          </span>
+          {% if step.overall %}
+          <span class="mt-2 block h-1 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Avancement du programme" aria-valuemin="0" aria-valuemax="{{ step.overall.total }}" aria-valuenow="{{ step.overall.done }}">
+            <span class="block h-full bg-accent" style="width:{{ 100 * step.overall.done / step.overall.total }}%"></span>
+          </span>
+          {% endif %}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if left %}
+    <a href="/learn/next" class="btn-accent mt-4 w-full py-3">S'entraîner</a>
+    {% elif steps | sum(attribute="total") %}
+    <p class="mt-4 px-3 text-sm text-accent">Entraînement du jour terminé.</p>
+    {% endif %}
+  </section>
+  {% elif not choosing %}
+  <p class="text-neutral-400">Toutes les parties de l'entraînement sont désactivées. <a href="/profile" class="text-accent">Les activer</a></p>
+  {% endif %}
 
-  <button type="button" id="study-card" class="hidden flex-1 flex-col items-center justify-center gap-2 py-10 text-center">
-    <span id="card-kind" class="text-xs uppercase tracking-wide text-neutral-500"></span>
-    <span id="card-word" class="text-5xl font-semibold md:text-6xl"></span>
-    <span id="card-reading" class="text-lg text-neutral-400"></span>
-    <span id="card-translation" class="invisible mt-6 text-xl text-accent"></span>
-  </button>
+  {% if choosing %}
+  <form id="program-texts" method="post" action="/learn/program" data-count="{{ text_count }}" class="card">
+    <p>Choisir {{ text_count }} textes pour commencer le programme d'un mois.</p>
+    {% if error %}<p class="mt-2 text-sm text-red-400">{{ error }}</p>{% endif %}
+    {% if texts | length < text_count %}
+    <p class="mt-2 text-sm text-neutral-400">{{ texts | length }} texte{{ "s" if texts | length > 1 }} analysé{{ "s" if texts | length > 1 }} pour l'instant.</p>
+    <a href="/extract" class="btn-accent mt-4">Analyser un texte</a>
+    {% else %}
+    <ul class="mt-3 flex flex-col">
+      {% for text in texts %}
+      <li>
+        <label class="flex cursor-pointer items-center gap-3 py-2">
+          <input type="checkbox" name="ids" value="{{ text.id }}" class="size-4 shrink-0 p-0 accent-accent">
+          <span class="min-w-0 flex-1 truncate text-sm">{{ text.title }}</span>
+          <span class="shrink-0 text-xs tabular-nums text-neutral-500" title="Phrases de 5 à 12 mots utilisables">{{ text.sentences }} phrase{{ "s" if text.sentences > 1 }}</span>
+        </label>
+      </li>
+      {% endfor %}
+    </ul>
+    <button class="btn-accent mt-4 w-full">Commencer</button>
+    {% endif %}
+  </form>
+  {% endif %}
 
-  <div id="study-empty" class="hidden flex-1 flex-col items-center justify-center gap-4 text-center text-neutral-400">
-    <p id="study-empty-text"></p>
-    <a href="/vocabulary" class="btn-ghost">Vocabulaire</a>
-  </div>
-
-  <div id="study-actions" class="hidden pb-2">
-    <button type="button" id="reveal" class="btn-ghost w-full py-3">Afficher <kbd class="ml-2 text-xs text-neutral-500">espace</kbd></button>
-    <div id="ratings" class="hidden grid-cols-3 gap-2">
-      <button type="button" data-rating="again" class="btn border border-red-500/40 py-3 text-red-400 hover:bg-red-500/10">Encore <kbd class="hidden text-xs opacity-60 md:inline">1</kbd></button>
-      <button type="button" data-rating="hard" class="btn border border-yellow-400/40 py-3 text-yellow-300 hover:bg-yellow-400/10">Difficile <kbd class="hidden text-xs opacity-60 md:inline">2</kbd></button>
-      <button type="button" data-rating="good" class="btn-accent py-3">Correct <kbd class="hidden text-xs opacity-60 md:inline">3</kbd></button>
-    </div>
-  </div>
+  {% if program %}
+  <form method="post" action="/learn/program/delete" class="px-3">
+    <button class="text-sm text-neutral-500 hover:text-red-400" data-confirm data-confirm-label="Confirmer : la progression sera perdue">Arrêter le programme</button>
+  </form>
+  {% endif %}
 </div>
 {% endblock %}

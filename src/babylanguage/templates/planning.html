@@ -21,9 +21,10 @@
         <span><span class="mr-1 inline-block size-2 rounded-full bg-accent"></span>{{ counts["known"] }}</span>
       </p>
     </div>
-    {% if study.total and study.done < study.total %}
-    <a href="/learn" class="btn-accent shrink-0">{{ study.total - study.done }} à réviser</a>
-    {% elif study.total %}
+    {% set left = steps | sum(attribute="left") %}
+    {% if left %}
+    <a href="/learn" class="btn-accent shrink-0">{{ left }} à faire</a>
+    {% elif steps | sum(attribute="total") %}
     <span class="shrink-0 text-sm text-accent">Terminé ✓</span>
     {% endif %}
   </div>

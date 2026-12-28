@@ -1,6 +1,7 @@
 """Getting text out of videos: YouTube subtitles, otherwise local speech-to-text
 (faster-whisper, `stt` extra). Synchronous, long-running functions."""
 
+import io
 import re
 import tempfile
 from functools import lru_cache
@@ -82,6 +83,24 @@ def transcribe(path: Path) -> str:
     """The language is not forced on Whisper: the language check happens afterwards."""
     segments, _info = _whisper().transcribe(str(path), vad_filter=True)
     return "\n".join(segment.text.strip() for segment in segments)
+
+
+# Whisper code when it is not ours.
+_WHISPER_LANGUAGES = {"nb": "no"}
+
+
+def transcribe_speech(data: bytes, code: str) -> str:
+    """Sentence read aloud by the user, in a known language."""
+    model = _whisper()
+    from av.error import FFmpegError  # `stt` extra, checked by `_whisper`
+
+    try:
+        segments, _info = model.transcribe(
+            io.BytesIO(data), language=_WHISPER_LANGUAGES.get(code, code), vad_filter=True
+        )
+        return " ".join(segment.text.strip() for segment in segments)
+    except (FFmpegError, IndexError) as exc:  # not audio, or no audio track
+        raise MediaError("Enregistrement illisible") from exc
 
 
 def youtube_text(url: str, source: str) -> str:

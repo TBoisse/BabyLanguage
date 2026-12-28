@@ -30,6 +30,7 @@ from babylanguage.services import dictionary, uploads
 from babylanguage.services.lemmas import upsert_lemmas
 from babylanguage.services.lexicon import known_words
 from babylanguage.services.places import place_names
+from babylanguage.services.program import uses_extractions
 from babylanguage.services.vocabulary import record_encounters
 
 log = logging.getLogger(__name__)
@@ -141,6 +142,10 @@ class ExtractionInProgress(Exception):
     """An extraction still being processed cannot be deleted (its task would still write)."""
 
 
+class ExtractionInProgram(Exception):
+    """A text read by the training program cannot be deleted until the program is stopped."""
+
+
 async def delete_extractions(db: AsyncSession, profile: Profile, ids: Iterable[int]) -> int:
     """Deletes extractions of `profile` and undoes their effect on words (user's decision):
     their encounters are removed, and a word left without any encounter goes back from
@@ -158,6 +163,8 @@ async def delete_extractions(db: AsyncSession, profile: Profile, ids: Iterable[i
     if not extractions:
         return 0
     extraction_ids = [e.id for e in extractions]
+    if await uses_extractions(db, extraction_ids):
+        raise ExtractionInProgram
 
     counts = (
         (

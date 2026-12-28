@@ -4,7 +4,8 @@ Lemmas the current rules no longer produce are run through the corrections again
 (`relemma`): a wrong lemma is merged into the right one ("buen" -> bueno, "hacer él" ->
 hacer), a lemma that is not a vocabulary word any more is deleted ("través"). Everything
 pointing to a lemma follows the merge: encounters, word states, extraction words and the
-annotated text of extractions, today's study items, review history.
+annotated text of extractions, today's study items, review history, blanks of the training
+program.
 """
 
 from collections.abc import Iterable
@@ -20,6 +21,7 @@ from babylanguage.models import (
     ExtractionWord,
     Lemma,
     ProfileWord,
+    ProgramItem,
     ReviewLog,
     StudyItem,
     Translation,
@@ -67,7 +69,7 @@ class Plan:
 async def _referenced(db: AsyncSession, ids: Iterable[int]) -> set[int]:
     ids = list(ids)
     used: set[int] = set()
-    for model in (AccountLemma, ProfileWord, ExtractionWord, StudyItem, ReviewLog):
+    for model in (AccountLemma, ProfileWord, ExtractionWord, StudyItem, ReviewLog, ProgramItem):
         for chunk in batched(ids, 5000):
             used |= set(await db.scalars(select(model.lemma_id).where(model.lemma_id.in_(chunk))))
     return used
@@ -157,7 +159,7 @@ async def apply(db: AsyncSession, code: str, result: Plan, pos_of: dict[str, str
         await _merge_counts(db, "account_lemmas", "account_id", old, new, "encounter_count")
         await _merge_counts(db, "extraction_words", "extraction_id", old, new, "count")
         await _merge_states(db, old, new)
-        for model in (StudyItem, ReviewLog):
+        for model in (StudyItem, ReviewLog, ProgramItem):
             await db.execute(update(model).where(model.lemma_id == old).values(lemma_id=new))
     await db.execute(
         delete(ExtractionWord).where(ExtractionWord.lemma_id.in_(list(result.deletions)))

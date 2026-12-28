@@ -35,6 +35,14 @@
       <label class="flex flex-col gap-1 text-sm text-neutral-400">Nouveaux mots / jour
         <input type="number" name="daily_learning" min="0" max="1000" value="{{ profile.daily_learning }}">
       </label>
+      <fieldset class="col-span-2 mt-1 flex flex-col text-sm">
+        <legend class="mb-1 text-neutral-400">Entraînement</legend>
+        {% for part, label in PART_LABELS.items() %}
+        <label class="flex cursor-pointer items-center justify-between gap-3 py-2">{{ label }}
+          <input type="checkbox" name="train" value="{{ part }}" class="size-4 p-0 accent-accent" {{ 'checked' if profile["train_" ~ part] }}>
+        </label>
+        {% endfor %}
+      </fieldset>
       <button class="btn-ghost col-span-2">Enregistrer</button>
     </form>
   </section>

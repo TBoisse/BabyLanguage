@@ -1,5 +1,7 @@
 """HTML pages (Jinja2). Interactive actions go through the JSON API (auth cookie)."""
 
+from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Annotated
 
@@ -20,11 +22,30 @@ from babylanguage.languages import LANGUAGES
 from babylanguage.models import Account, Extraction, Profile, WordStatus
 from babylanguage.security import COOKIE_NAME, OptionalAccount, create_token
 from babylanguage.services import planning, vocabulary
+from babylanguage.services import program as programs
 from babylanguage.services.common import get_owned_profile, today_for
+from babylanguage.training import (
+    DURATION_DAYS,
+    MAX_ATTEMPTS,
+    MAX_LISTENS,
+    TEXT_COUNT,
+    ExerciseKind,
+    day_number,
+)
 
 PROFILE_COOKIE = "profile_id"
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
 templates.env.globals["LANGUAGES"] = LANGUAGES
+
+# Parts of the training, in the order they are done.
+PART_LABELS = {
+    "vocabulary": "Vocabulaire",
+    ExerciseKind.READING.value: "Lecture",
+    ExerciseKind.LISTENING.value: "Compréhension orale",
+    ExerciseKind.SPEAKING.value: "Expression orale",
+    ExerciseKind.WRITING.value: "Expression écrite",
+}
+templates.env.globals["PART_LABELS"] = PART_LABELS
 
 router = APIRouter(include_in_schema=False)
 
@@ -150,7 +171,7 @@ async def planning_page(request: Request, db: SessionDep, account: WebAccount, p
         profile=profile,
         summary=await planning.account_summary(db, account.id),
         counts=await planning.status_counts(db, profile),
-        study=await study_preview(db, profile, today),
+        steps=await training_steps(db, profile, today),
         agenda=await planning.agenda(db, profile, today, 28),
         today=today,
     )
@@ -299,9 +320,131 @@ async def extraction_page(
 # --- Learning ----------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class Step:
+    """Part of today's training."""
+
+    key: str  # "vocabulary" or an `ExerciseKind`, also the page: /learn/<key>
+    done: int
+    total: int
+    overall: programs.KindProgress | None = None  # over the whole program
+
+    @property
+    def left(self) -> int:
+        return max(0, self.total - self.done)
+
+
+async def training_steps(db: SessionDep, profile: Profile, today: date) -> list[Step]:
+    """Today's training, in order: parts switched on in the profile."""
+    program = await programs.get_program(db, profile)
+    if programs.needs_program(profile, program):
+        return []
+    steps = []
+    if profile.train_vocabulary:
+        study = await study_preview(db, profile, today)
+        steps.append(Step("vocabulary", study["done"], study["total"]))
+    if program:
+        progress = await programs.progress(db, program, today)
+        for kind in programs.enabled_kinds(profile):
+            p = progress[kind]
+            steps.append(Step(kind.value, min(p.done_today, p.quota), p.quota, p))
+    return steps
+
+
 @router.get("/learn")
-async def learn_page(request: Request, profile: WebProfile):
-    return render(request, "learn.html", nav="learn", profile=profile)
+async def learn_page(
+    request: Request, db: SessionDep, account: WebAccount, profile: WebProfile, error: str = ""
+):
+    today = today_for(account)
+    program = await programs.get_program(db, profile)
+    choosing = programs.needs_program(profile, program)
+    return render(
+        request,
+        "learn.html",
+        nav="learn",
+        profile=profile,
+        program=program,
+        day=day_number(program.started_on, today) if program else None,
+        duration=DURATION_DAYS,
+        steps=await training_steps(db, profile, today),
+        choosing=choosing,
+        texts=await programs.candidates(db, profile) if choosing else [],
+        text_count=TEXT_COUNT,
+        error=error,
+    )
+
+
+@router.post("/learn/program")
+async def program_start(
+    db: SessionDep,
+    account: WebAccount,
+    profile: WebProfile,
+    ids: Annotated[list[int], Form()] = [],  # noqa: B006
+):
+    try:
+        await programs.create_program(db, profile, ids, today_for(account))
+    except programs.ProgramError as exc:
+        return RedirectResponse(f"/learn?error={exc}", status_code=303)
+    return RedirectResponse("/learn", status_code=303)
+
+
+@router.post("/learn/program/delete")
+async def program_stop(db: SessionDep, profile: WebProfile):
+    await programs.delete_program(db, profile)
+    return RedirectResponse("/learn", status_code=303)
+
+
+@router.get("/learn/next")
+async def learn_next(db: SessionDep, account: WebAccount, profile: WebProfile):
+    """First unfinished part of today's training, or the summary once everything is done."""
+    steps = await training_steps(db, profile, today_for(account))
+    step = next((s for s in steps if s.left), None)
+    return RedirectResponse(f"/learn/{step.key}" if step else "/learn", status_code=303)
+
+
+@router.get("/learn/vocabulary")
+async def study_page(request: Request, db: SessionDep, profile: WebProfile):
+    if programs.needs_program(profile, await programs.get_program(db, profile)):
+        return RedirectResponse("/learn", status_code=303)
+    return render(request, "study.html", nav="learn", profile=profile)
+
+
+@router.get("/learn/{kind}")
+async def exercise_page(
+    request: Request, db: SessionDep, account: WebAccount, profile: WebProfile, kind: ExerciseKind
+):
+    program = await programs.get_program(db, profile)
+    if program is None or kind not in programs.enabled_kinds(profile):
+        return RedirectResponse("/learn", status_code=303)
+    today = (await programs.progress(db, program, today_for(account)))[kind]
+    exercise = await programs.next_exercise(db, program, kind) if today.left_today else None
+    if exercise is None:  # part finished for today: go on with the others
+        return RedirectResponse("/learn/next", status_code=303)
+    item = exercise.item
+    context = {}
+    if kind == ExerciseKind.READING:
+        extraction = await db.get_one(Extraction, item.extraction_id)
+        detail = await extraction_api.extraction_detail(db, profile, extraction)
+        context = {
+            "title": extraction.display_title,
+            "segments": detail["segments"] or [],
+            "by_id": {w.lemma_id: w for w in detail["words"]},
+        }
+    elif item.lemma_id is not None:
+        context = {"hint": await vocabulary.get_word(db, profile, item.lemma_id)}
+    return render(
+        request,
+        "exercise.html",
+        nav="learn",
+        profile=profile,
+        kind=kind.value,
+        item=item,
+        number=exercise.number,
+        attempts_left=MAX_ATTEMPTS - item.attempts,
+        listens_left=MAX_LISTENS - item.listens,
+        today=today,
+        **context,
+    )
 
 
 # --- Profile -----------------------------------------------------------------------------
@@ -360,8 +503,11 @@ async def profile_settings(
     profile_id: int,
     daily_known: Annotated[int, Form(ge=0, le=1000)],
     daily_learning: Annotated[int, Form(ge=0, le=1000)],
+    train: Annotated[list[str], Form()] = [],  # noqa: B006  (checked parts)
 ):
     profile = await get_owned_profile(db, account, profile_id)
+    for part in PART_LABELS:
+        setattr(profile, f"train_{part}", part in train)
     profile.daily_known = daily_known
     profile.daily_learning = daily_learning
     await db.commit()

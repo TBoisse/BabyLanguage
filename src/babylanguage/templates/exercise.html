@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "macros.html" import annotated_text %}
+{% block title %}{{ PART_LABELS[kind] }} · BabyLanguage{% endblock %}
+{% block content %}
+{% set lang = profile.source_lang %}
+<div id="exercise" data-kind="{{ kind }}" data-item="{{ item.id }}" data-number="{{ number }}" data-lang="{{ lang }}" data-lang-name="{{ LANGUAGES[lang].name | lower }}" class="mx-auto flex max-w-xl flex-col gap-6">
+  <div>
+    <div class="flex items-center gap-3 text-sm text-neutral-400">
+      <a href="/learn" class="text-neutral-500 hover:text-neutral-100" aria-label="Retour">←</a>
+      <span class="flex-1">{{ PART_LABELS[kind] }}</span>
+      <span class="tabular-nums">{{ today.done_today }} / {{ today.quota }}</span>
+    </div>
+    <div class="mt-3 h-1 overflow-hidden rounded-full bg-line"><div class="h-full bg-accent" style="width:{{ 100 * today.done_today / today.quota }}%"></div></div>
+  </div>
+
+  {% if kind == "reading" %}
+  <h1 class="font-medium">{{ title }}</h1>
+  {{ annotated_text(segments, by_id) }}
+  <button type="button" id="exercise-next" class="btn-accent py-3">Texte lu</button>
+
+  {% elif kind == "speaking" %}
+  <p lang="{{ lang }}" class="text-2xl leading-relaxed">{{ item.sentence }}</p>
+  <button type="button" id="record" class="btn-ghost py-3">Enregistrer</button>
+
+  {% else %}
+  <form id="answer-form" class="flex flex-col gap-4">
+    {% if kind == "listening" %}
+    <button type="button" id="speak" data-sentence="{{ item.sentence }}" data-left="{{ listens_left }}" class="btn-ghost py-3" {{ 'disabled' if not listens_left }}>Écouter ({{ listens_left }})</button>
+    <input name="answer" required lang="{{ lang }}" maxlength="1000" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Phrase entendue" placeholder="Écrire la phrase entendue">
+    {% else %}
+    <p lang="{{ lang }}" class="text-2xl leading-loose">{{ item.sentence[:item.gap_start] }}<input name="answer" required maxlength="100" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Mot manquant" class="mx-1 w-40 px-2 py-0.5">{{ item.sentence[item.gap_end:] }}</p>
+    {% if hint and hint.translation %}<p class="text-neutral-400">{{ hint.translation }}</p>{% endif %}
+    {% endif %}
+    <button id="check" class="btn-accent py-3">Vérifier</button>
+  </form>
+  {% endif %}
+
+  {% if kind != "reading" %}
+  <div class="flex flex-col gap-4" aria-live="polite">
+    <div>
+      <p id="correction-verdict" class="text-sm text-neutral-400">{{ attempts_left }} essai{{ "s" if attempts_left > 1 }}</p>
+      <p id="correction-pieces" lang="{{ lang }}" class="mt-1 text-lg"></p>
+      <p id="correction-heard" lang="{{ lang }}" class="mt-1 text-sm text-neutral-400"></p>
+    </div>
+    <button type="button" id="exercise-next" class="btn-accent hidden py-3">Suivant</button>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

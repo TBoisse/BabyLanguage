@@ -5,7 +5,8 @@ const profileId = document.body.dataset.profile;
 async function api(path, options = {}) {
   const response = await fetch(`/api${path}`, {
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    // FormData: the browser sets the multipart content type itself.
+    headers: options.body instanceof FormData ? {} : { "Content-Type": "application/json" },
     ...options,
   });
   if (!response.ok) {
@@ -133,7 +134,7 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   button.dataset.armed = "true";
   const original = button.textContent;
-  button.textContent = "Confirmer la suppression";
+  button.textContent = button.dataset.confirmLabel || "Confirmer la suppression";
   button.classList.add("text-red-400");
   setTimeout(() => {
     button.dataset.armed = "false";
@@ -408,4 +409,177 @@ if (study && profileId) {
   });
 
   api(`/profiles/${profileId}/study`).then(render).catch((error) => toast(error.message));
+}
+
+/* --- Training program ------------------------------------------------------------------ */
+
+// Choice of the texts: exactly N of them.
+const programTexts = document.getElementById("program-texts");
+const startProgram = programTexts?.querySelector("button");
+if (startProgram) {
+  const count = Number(programTexts.dataset.count);
+  const boxes = [...programTexts.querySelectorAll("input[name=ids]")];
+  const refresh = () => {
+    const n = boxes.filter((b) => b.checked).length;
+    for (const box of boxes) box.disabled = n >= count && !box.checked;
+    startProgram.disabled = n !== count;
+    startProgram.textContent = n === count ? "Commencer" : `${n} / ${count}`;
+  };
+  programTexts.addEventListener("change", refresh);
+  programTexts.addEventListener("submit", () => { startProgram.disabled = true; });
+  window.addEventListener("pageshow", refresh); // also after "back" (restored checkboxes)
+}
+
+const exercise = document.getElementById("exercise");
+if (exercise && profileId) {
+  const { kind, lang, langName, number } = exercise.dataset;
+  const path = `/profiles/${profileId}/program/items/${exercise.dataset.item}`;
+  const next = document.getElementById("exercise-next");
+
+  const record = document.getElementById("record");
+  const speak = document.getElementById("speak");
+  const form = document.getElementById("answer-form");
+  const continueTraining = () => window.location.replace(`/learn/${kind}`);
+  const fail = (error) => {
+    // Pass already over (other tab, "back" button): go on with the next exercise.
+    if (error.message === "Exercice déjà fait") continueTraining();
+    else toast(error.message);
+  };
+
+  // The server gives the solution once the pass is over: right answer or no attempt left.
+  const showCorrection = ({ correct, attempts_left: left, pieces, transcript }) => {
+    const verdict = document.getElementById("correction-verdict");
+    verdict.textContent = correct ? "Correct"
+      : left ? `À revoir, encore ${left} essai${left > 1 ? "s" : ""}` : "Solution";
+    verdict.className = `text-sm ${correct ? "text-accent" : "text-red-400"}`;
+    document.getElementById("correction-pieces").replaceChildren(...pieces.map(([text, ok]) => {
+      const span = document.createElement("span");
+      span.textContent = text;
+      if (ok !== null) span.className = ok ? "text-accent" : "text-red-400 underline";
+      return span;
+    }));
+    document.getElementById("correction-heard").textContent =
+      transcript === undefined || correct ? "" : `Entendu : ${transcript || "rien"}`;
+    if (left) {
+      form?.elements.answer.select();
+      return;
+    }
+    if (form) form.elements.answer.disabled = true;
+    for (const button of [record, speak, document.getElementById("check")]) button?.classList.add("hidden");
+    next.classList.remove("hidden");
+    next.focus();
+  };
+
+  next.addEventListener("click", async () => {
+    next.disabled = true;
+    try {
+      if (kind === "reading") { // the others are recorded by their last answer
+        await api(`${path}/passes`, { method: "POST", body: JSON.stringify({ number: Number(number) }) });
+      }
+      continueTraining();
+    } catch (error) {
+      next.disabled = false;
+      fail(error);
+    }
+  });
+
+  form?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = document.getElementById("check");
+    button.disabled = true;
+    try {
+      const answer = form.elements.answer.value;
+      showCorrection(await api(`${path}/check`, { method: "POST", body: JSON.stringify({ answer, number: Number(number) }) }));
+    } catch (error) {
+      fail(error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  if (kind === "writing") form.elements.answer.focus();
+
+  // Listening: voice of the browser, nothing to generate or store on the server.
+  if (speak) {
+    let left = Number(speak.dataset.left);
+    const synthesis = window.speechSynthesis;
+    const codes = lang === "nb" ? ["nb", "no"] : [lang];
+    synthesis?.getVoices(); // starts loading the voices (asynchronous in Chrome)
+    speak.addEventListener("click", () => {
+      const voices = synthesis?.getVoices() ?? [];
+      const voice = voices.find((v) => codes.includes(v.lang.toLowerCase().split(/[-_]/)[0]));
+      if (!synthesis || (voices.length && !voice)) {
+        toast(`Aucune voix en ${langName} sur cet appareil`);
+        return;
+      }
+      if (synthesis.speaking || synthesis.pending) return;
+      const utterance = new SpeechSynthesisUtterance(speak.dataset.sentence);
+      utterance.lang = voice?.lang ?? lang;
+      if (voice) utterance.voice = voice;
+      utterance.addEventListener("start", () => { // counted only if it is really played
+        left -= 1;
+        speak.textContent = `Écouter (${left})`;
+        speak.disabled = left <= 0;
+        api(`${path}/listens`, { method: "POST", body: JSON.stringify({ number: Number(number) }) }).catch(fail);
+      });
+      utterance.addEventListener("error", (e) => {
+        if (!["canceled", "interrupted"].includes(e.error)) toast("Lecture impossible");
+      });
+      synthesis.speak(utterance);
+      form.elements.answer.focus();
+    });
+  }
+
+  // Speaking: recorded here, transcribed and corrected by the server.
+  if (record) {
+    const maxDuration = 30_000;
+    let recorder = null;
+    const send = async (blob) => {
+      record.disabled = true;
+      record.textContent = "Analyse…";
+      try {
+        const body = new FormData();
+        body.append("file", blob, "speech");
+        body.append("number", number);
+        showCorrection(await api(`${path}/speech`, { method: "POST", body }));
+      } catch (error) {
+        fail(error);
+      } finally {
+        record.disabled = false;
+        record.textContent = "Recommencer";
+      }
+    };
+    record.addEventListener("click", async () => {
+      if (recorder) {
+        recorder.stop();
+        return;
+      }
+      if (!navigator.mediaDevices || !window.MediaRecorder) { // absent without HTTPS
+        toast("Enregistrement impossible dans ce navigateur");
+        return;
+      }
+      record.disabled = true;
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        toast("Accès au micro refusé");
+        return;
+      } finally {
+        record.disabled = false;
+      }
+      const chunks = [];
+      recorder = new MediaRecorder(stream);
+      const timer = setTimeout(() => recorder?.stop(), maxDuration);
+      recorder.addEventListener("dataavailable", (e) => chunks.push(e.data));
+      recorder.addEventListener("stop", () => {
+        clearTimeout(timer);
+        for (const track of stream.getTracks()) track.stop();
+        const blob = new Blob(chunks, { type: recorder.mimeType });
+        recorder = null;
+        send(blob);
+      });
+      recorder.start();
+      record.textContent = "Arrêter";
+    });
+  }
 }

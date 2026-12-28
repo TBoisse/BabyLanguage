@@ -20,6 +20,7 @@ from babylanguage.security import CurrentAccount
 from babylanguage.services import uploads, vocabulary
 from babylanguage.services.common import get_owned_profile
 from babylanguage.services.extraction import (
+    ExtractionInProgram,
     ExtractionInProgress,
     delete_extractions,
     run_extraction,
@@ -247,6 +248,11 @@ async def remove_extractions(db: SessionDep, profile: Profile, ids: list[int]) -
     except ExtractionInProgress:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Extraction en cours : attendre la fin pour la supprimer"
+        ) from None
+    except ExtractionInProgram:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Texte utilisé par le programme en cours : arrêter le programme pour le supprimer",
         ) from None
 
 

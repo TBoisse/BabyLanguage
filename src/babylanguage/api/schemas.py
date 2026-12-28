@@ -51,6 +51,11 @@ class ProfileIn(BaseModel):
 class ProfileUpdate(BaseModel):
     daily_known: int | None = Field(None, ge=0, le=1000)
     daily_learning: int | None = Field(None, ge=0, le=1000)
+    train_vocabulary: bool | None = None
+    train_reading: bool | None = None
+    train_listening: bool | None = None
+    train_speaking: bool | None = None
+    train_writing: bool | None = None
 
 
 class ProfileOut(ORM):
@@ -59,6 +64,11 @@ class ProfileOut(ORM):
     target_lang: str
     daily_known: int
     daily_learning: int
+    train_vocabulary: bool
+    train_reading: bool
+    train_listening: bool
+    train_speaking: bool
+    train_writing: bool
 
 
 class WordOut(ORM):
@@ -170,3 +180,27 @@ class PlanningOut(BaseModel):
     counts: dict[WordStatus, int]
     agenda: list[AgendaDayOut]
     summary: AccountSummaryOut  # account-wide figures (home screen of the mobile app)
+
+
+class PassIn(BaseModel):
+    number: int = Field(ge=1)  # pass over the item: 1 = first time
+
+
+class CheckIn(PassIn):
+    answer: str = Field(max_length=1000)
+
+
+class ListenOut(BaseModel):
+    listens_left: int
+
+
+class CorrectionOut(BaseModel):
+    correct: bool
+    attempts_left: int  # 0: pass over and recorded, `pieces` gives the solution
+    # Expected text in pieces: [text, found in the answer | None for punctuation]. While
+    # attempts are left, missed words are blanked (dictation) or nothing is given (blank).
+    pieces: list[tuple[str, bool | None]]
+
+
+class SpeechOut(CorrectionOut):
+    transcript: str

@@ -16,11 +16,13 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from babylanguage import srs
+from babylanguage.training import ExerciseKind
 
 
 class Base(DeclarativeBase):
@@ -94,6 +96,12 @@ class Profile(Base):
     target_lang: Mapped[str] = mapped_column(ForeignKey("languages.code"))
     daily_known: Mapped[int] = mapped_column(Integer, default=20)  # n: reviews ("en cours")
     daily_learning: Mapped[int] = mapped_column(Integer, default=10)  # m: new words ("à apprendre")
+    # Parts of the training program switched on (`train_<ExerciseKind>`, plus vocabulary).
+    train_vocabulary: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    train_reading: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    train_listening: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    train_speaking: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    train_writing: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -267,6 +275,55 @@ class ReviewLog(Base):
     reviewed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class Program(Base):
+    """One-month training program: at most one per profile (stopping it deletes it)."""
+
+    __tablename__ = "programs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("profiles.id", ondelete="CASCADE"), unique=True
+    )
+    started_on: Mapped[date] = mapped_column(Date)
+
+
+class ProgramItem(Base):
+    """Text or sentence of a program, chosen when it starts and gone through several times."""
+
+    __tablename__ = "program_items"
+    __table_args__ = (UniqueConstraint("program_id", "kind", "position"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(ForeignKey("programs.id", ondelete="CASCADE"))
+    kind: Mapped[ExerciseKind] = mapped_column(_enum(ExerciseKind, "exercise_kind"))
+    position: Mapped[int] = mapped_column(Integer)
+    extraction_id: Mapped[int | None] = mapped_column(  # reading
+        ForeignKey("extractions.id", ondelete="CASCADE"), index=True
+    )
+    sentence: Mapped[str | None] = mapped_column(Text)  # every other kind
+    # Writing: blanked word (offsets in `sentence`) and its base form, for the hint.
+    gap_start: Mapped[int | None] = mapped_column(Integer)
+    gap_end: Mapped[int | None] = mapped_column(Integer)
+    lemma_id: Mapped[int | None] = mapped_column(
+        ForeignKey("lemmas.id", ondelete="SET NULL"), index=True
+    )
+    # Used during the current pass, back to 0 once it is recorded.
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    listens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class ProgramPass(Base):
+    """One time an item was gone through (`number`: 1 = first time)."""
+
+    __tablename__ = "program_passes"
+    __table_args__ = (UniqueConstraint("item_id", "number"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("program_items.id", ondelete="CASCADE"))
+    number: Mapped[int] = mapped_column(Integer)
+    day: Mapped[date] = mapped_column(Date)
 
 
 class DictionarySense(Base):
