@@ -274,17 +274,22 @@ if (historyForm) {
   });
 }
 
-// Colours of the annotated text: can be switched off; always on when the page opens.
-const colorsToggle = document.getElementById("colors-toggle");
+// Colours of the annotated text: one switch per word state, plus one for all of them;
+// always on when the page opens.
+const colorToggles = document.getElementById("color-toggles");
 const annotated = document.getElementById("annotated-text");
-if (colorsToggle && annotated) {
-  const apply = (on) => {
-    colorsToggle.setAttribute("aria-checked", String(on));
-    annotated.dataset.colors = on ? "on" : "off";
-  };
-  apply(true);
-  colorsToggle.addEventListener("click", () => {
-    apply(colorsToggle.getAttribute("aria-checked") !== "true");
+if (colorToggles && annotated) {
+  const all = colorToggles.querySelector('[data-color="all"]');
+  const states = [...colorToggles.querySelectorAll("[data-color]")].filter((s) => s !== all);
+  const isOn = (toggle) => toggle.getAttribute("aria-checked") === "true";
+  const set = (toggle, on) => toggle.setAttribute("aria-checked", String(on));
+  colorToggles.addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-color]");
+    if (!toggle) return;
+    const on = !isOn(toggle);
+    for (const other of toggle === all ? states : [toggle]) set(other, on);
+    set(all, states.every(isOn));
+    annotated.dataset.off = states.filter((s) => !isOn(s)).map((s) => s.dataset.color).join(" ");
   });
 }
 

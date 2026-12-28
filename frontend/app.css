@@ -76,8 +76,11 @@
   .word-chip[data-state="known"] {
     @apply bg-accent/40;
   }
-  /* Colours switched off with the toggle above the text. */
-  .annotated-text[data-colors="off"] .word-chip {
+  /* States switched off with the toggles above the text. */
+  .annotated-text[data-off~="seen"] .word-chip[data-state="seen"],
+  .annotated-text[data-off~="to_learn"] .word-chip[data-state="to_learn"],
+  .annotated-text[data-off~="learning"] .word-chip[data-state="learning"],
+  .annotated-text[data-off~="known"] .word-chip[data-state="known"] {
     @apply bg-transparent;
   }
 
@@ -90,6 +93,19 @@
   }
   .switch[aria-checked="true"] {
     @apply bg-accent;
+  }
+  /* Switch of a word state: its colour, so the switches are also the legend. */
+  .switch[aria-checked="true"][data-color="all"] {
+    @apply bg-neutral-400;
+  }
+  .switch[aria-checked="true"][data-color="seen"] {
+    @apply bg-red-500;
+  }
+  .switch[aria-checked="true"][data-color="to_learn"] {
+    @apply bg-orange-500;
+  }
+  .switch[aria-checked="true"][data-color="learning"] {
+    @apply bg-yellow-400;
   }
   .switch[aria-checked="true"]::after {
     @apply translate-x-4;
