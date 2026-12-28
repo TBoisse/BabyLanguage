@@ -233,7 +233,7 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
                 when (mode) {
                     "text" -> {
                         val language = session.languages[profile.sourceLang]?.name?.lowercase().orEmpty()
-                        Input(text, { text = it }, "Coller un texte en $language", singleLine = false, minLines = 7)
+                        Input(text, { text = it }, "Coller un texte en $language", singleLine = false, minLines = 7, maxLines = 10)
                         Button(busy ?: "Extraire", { extractText() }, Modifier.fillMaxWidth(), enabled = busy == null && text.isNotBlank())
                     }
                     "youtube" -> {

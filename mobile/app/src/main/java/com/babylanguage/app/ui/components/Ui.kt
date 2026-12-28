@@ -79,6 +79,7 @@ fun Input(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     leadingIcon: (@Composable () -> Unit)? = null,
     minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE, // beyond: the field scrolls
 ) {
     OutlinedTextField(
         value = value,
@@ -87,6 +88,7 @@ fun Input(
         placeholder = { Text(placeholder, color = Palette.faint) },
         singleLine = singleLine,
         minLines = minLines,
+        maxLines = maxLines,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = keyboardOptions,
         leadingIcon = leadingIcon,
@@ -154,19 +156,20 @@ fun PartHeader(label: String, done: Int, total: Int, onBack: () -> Unit) {
     }
 }
 
-/** Switch; its label is part of the touch target. */
+/** Switch; its label is part of the touch target. `spread`: label on the left, switch on the right of the row. */
 @Composable
-fun Toggle(label: String, checked: Boolean, modifier: Modifier = Modifier, color: Color = Palette.accent, onChange: (Boolean) -> Unit) {
+fun Toggle(label: String, checked: Boolean, modifier: Modifier = Modifier, color: Color = Palette.accent, spread: Boolean = false, onChange: (Boolean) -> Unit) {
     Row(
         modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (spread) Text(label, color = Palette.text, modifier = Modifier.weight(1f))
         val track = if (checked) color else Palette.line
         Box(Modifier.size(36.dp, 20.dp).background(track, CircleShape).padding(2.dp), contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
             Box(Modifier.size(16.dp).background(Palette.text, CircleShape))
         }
-        Text(label, color = Palette.muted, fontSize = 14.sp)
+        if (!spread) Text(label, color = Palette.muted, fontSize = 14.sp)
     }
 }
 

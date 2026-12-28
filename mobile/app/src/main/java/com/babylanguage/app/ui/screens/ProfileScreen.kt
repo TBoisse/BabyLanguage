@@ -167,7 +167,7 @@ private fun DailySettings(session: Session, profile: Profile) {
         Column {
             Label("Entraînement")
             Part.entries.forEach { part ->
-                Toggle(part.label, part.key in parts, Modifier.fillMaxWidth()) { on ->
+                Toggle(part.label, part.key in parts, Modifier.fillMaxWidth(), spread = true) { on ->
                     parts = if (on) parts + part.key else parts - part.key
                 }
             }

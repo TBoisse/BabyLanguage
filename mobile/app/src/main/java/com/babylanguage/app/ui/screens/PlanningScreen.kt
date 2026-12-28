@@ -189,10 +189,10 @@ private fun Agenda(planning: Planning) {
                             verticalArrangement = Arrangement.Center,
                         ) {
                             val month = if (date.dayOfMonth == 1 || today) " ${MONTHS[date.monthValue - 1]}" else ""
-                            Text("${date.dayOfMonth}$month", color = if (today) Palette.accent else Palette.faint, fontSize = 11.sp)
+                            Text("${date.dayOfMonth}$month", color = if (today) Palette.accent else Palette.faint, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
                             if (due > 0) {
                                 Spacer(Modifier.size(2.dp))
-                                Text("$due", color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("$due", color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 16.sp)
                             }
                         }
                     }
