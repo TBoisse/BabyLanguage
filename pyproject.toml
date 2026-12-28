@@ -43,6 +43,11 @@ stt = [
     "av>=18.1.1,<19",
     "yt-dlp>=2026.11.23",
 ]
+# Free local text recognition for images.
+ocr = [
+    "onnxruntime>=1.20",
+    "rapidocr>=3.10.1",
+]
 
 [project.scripts]
 babylanguage = "babylanguage.cli:main"

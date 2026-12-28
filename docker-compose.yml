@@ -26,6 +26,7 @@ services:
       BL_CORS_ORIGINS: ${BL_CORS_ORIGINS:-[]}
     volumes:
       - whisper-cache:/root/.cache/huggingface
+      - ocr-cache:/root/.cache/babylanguage-ocr
       - uploads:/tmp/babylanguage-uploads
       - ./data:/app/data:ro  # kaikki dump for `babylanguage dictionary --source data/…`
     depends_on:
@@ -52,4 +53,5 @@ services:
 volumes:
   postgres-data:
   whisper-cache:
+  ocr-cache:
   uploads:

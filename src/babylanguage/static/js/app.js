@@ -236,6 +236,78 @@ for (const form of document.querySelectorAll(".extract-form")) {
   });
 }
 
+// Images: several choices and photos add up; the list gives the reading order.
+const imagesForm = document.getElementById("images-form");
+if (imagesForm) {
+  const list = document.getElementById("images-list");
+  const submit = imagesForm.querySelector("button.btn-accent");
+  const max = Number(imagesForm.dataset.max);
+  let images = []; // { file, url }
+
+  const action = (label, text, disabled, run) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.disabled = disabled;
+    button.setAttribute("aria-label", label);
+    button.className = "cursor-pointer px-2 py-2 text-neutral-400 hover:text-neutral-100 disabled:invisible";
+    button.addEventListener("click", run);
+    return button;
+  };
+  const move = (from, to) => {
+    images.splice(to, 0, ...images.splice(from, 1));
+    render();
+  };
+  const render = () => {
+    list.replaceChildren(...images.map(({ file, url }, i) => {
+      const row = document.createElement("li");
+      row.className = "flex items-center gap-3 text-sm";
+      const number = document.createElement("span");
+      number.className = "w-5 shrink-0 text-right tabular-nums text-neutral-500";
+      number.textContent = i + 1;
+      const thumbnail = document.createElement("img");
+      thumbnail.src = url;
+      thumbnail.alt = "";
+      thumbnail.className = "size-12 shrink-0 rounded-md object-cover";
+      const name = document.createElement("span");
+      name.className = "min-w-0 flex-1 truncate";
+      name.textContent = file.name;
+      const actions = document.createElement("span");
+      actions.className = "flex shrink-0";
+      actions.append(
+        action("Monter", "↑", i === 0, () => move(i, i - 1)),
+        action("Descendre", "↓", i === images.length - 1, () => move(i, i + 1)),
+        action("Retirer", "×", false, () => {
+          URL.revokeObjectURL(url);
+          images.splice(i, 1);
+          render();
+        }),
+      );
+      row.append(number, thumbnail, name, actions);
+      return row;
+    }));
+    // The form sends this hidden field: its files, in this order.
+    const transfer = new DataTransfer();
+    for (const { file } of images) transfer.items.add(file);
+    imagesForm.elements.files.files = transfer.files;
+    submit.disabled = images.length === 0;
+  };
+  for (const input of imagesForm.querySelectorAll("[data-add-images]")) {
+    input.addEventListener("change", () => {
+      const added = [...input.files];
+      input.value = ""; // the same file can be chosen again after being removed
+      if (images.length + added.length > max) toast(`${max} images au maximum`);
+      images = images.concat(added.slice(0, max - images.length)
+        .map((file) => ({ file, url: URL.createObjectURL(file) })));
+      render();
+    });
+  }
+  imagesForm.addEventListener("submit", () => {
+    submit.disabled = true;
+    submit.textContent = "Envoi…";
+  });
+}
+
 // Extraction history: multiple selection, then deletion (inline confirmation).
 const historyForm = document.getElementById("history");
 if (historyForm) {

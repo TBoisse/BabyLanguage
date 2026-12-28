@@ -1,4 +1,4 @@
-"""Running an extraction (text, YouTube, uploaded video)."""
+"""Running an extraction (text, YouTube, uploaded video or images)."""
 
 import asyncio
 import logging
@@ -23,7 +23,7 @@ from babylanguage.models import (
     SourceType,
     WordStatus,
 )
-from babylanguage.nlp import media
+from babylanguage.nlp import media, ocr
 from babylanguage.nlp.detection import WrongLanguageError, join_sentence_lines
 from babylanguage.nlp.pipeline import ExtractionResult, extract_words
 from babylanguage.services import dictionary, uploads
@@ -49,6 +49,11 @@ def _source_text(extraction: Extraction, profile: Profile) -> str:
             if not extraction.temp_path or not path.exists():
                 raise media.MediaError("Vidéo introuvable : l'envoyer de nouveau")
             return media.transcribe(path)
+        case SourceType.IMAGES:
+            path = Path(extraction.temp_path or "")
+            if not extraction.temp_path or not path.exists():
+                raise media.MediaError("Images introuvables : les envoyer de nouveau")
+            return ocr.images_text(uploads.saved_images(path), profile.source_lang)
 
 
 def _process(
@@ -64,7 +69,7 @@ def _process(
 
 async def run_extraction(extraction_id: int) -> None:
     """Self-contained task (opens its own session): called directly for a text, as a
-    background task for a video."""
+    background task for a video or images."""
     async with SessionLocal() as db:
         extraction = await db.get(Extraction, extraction_id)
         if extraction is None:
@@ -77,7 +82,7 @@ async def run_extraction(extraction_id: int) -> None:
             places = await place_names(db, profile.source_lang)
             lexicon = await known_words(db, profile.source_lang)
             text, result = await asyncio.to_thread(_process, extraction, profile, places, lexicon)
-            extraction.source_text = text  # transcript for videos
+            extraction.source_text = text  # transcript for videos, text read on images
             await _save_result(db, extraction, profile, result)
         except WrongLanguageError as exc:
             expected = get_language(exc.expected).name
@@ -92,7 +97,7 @@ async def run_extraction(extraction_id: int) -> None:
 
         extraction.status = ExtractionStatus.FAILED if extraction.error else ExtractionStatus.DONE
         extraction.finished_at = datetime.now(UTC)
-        if extraction.temp_path:  # the video is never kept
+        if extraction.temp_path:  # files are never kept
             uploads.discard(extraction.temp_path)
             extraction.temp_path = None
         await db.commit()

@@ -118,7 +118,11 @@ async def create_youtube_extraction(
 
 async def find_video(db: SessionDep, profile: Profile, name: str, size: int) -> Extraction | None:
     return await find_done_extraction(
-        db, profile, Extraction.file_name == name[:255], Extraction.file_size == size
+        db,
+        profile,
+        Extraction.source_type == SourceType.VIDEO,
+        Extraction.file_name == name[:255],
+        Extraction.file_size == size,
     )
 
 
@@ -145,6 +149,43 @@ async def create_video_extraction(
         source_type=SourceType.VIDEO,
         title=clean_title(title),
         file_name=name,
+        file_size=saved.size,
+        file_sha256=saved.sha256,
+        temp_path=str(saved.path),
+    )
+    background.add_task(run_extraction, extraction.id)
+    return extraction
+
+
+MAX_IMAGES = 50
+
+
+async def create_images_extraction(
+    db: SessionDep,
+    profile: Profile,
+    files: list[UploadFile],
+    background: BackgroundTasks,
+    title: str | None = None,
+) -> Extraction:
+    """Photos or screenshots, read in the given order as a single text."""
+    if len(files) > MAX_IMAGES:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"{MAX_IMAGES} images au maximum"
+        )
+    try:
+        saved = await asyncio.to_thread(uploads.save_images, [f.file for f in files])
+    except uploads.UploadTooLarge:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Images trop volumineuses") from None
+    existing = await find_done_extraction(db, profile, Extraction.file_sha256 == saved.sha256)
+    if existing:
+        uploads.discard(saved.path)
+        return await _reuse(db, existing, title)
+    extraction = await _create(
+        db,
+        profile,
+        source_type=SourceType.IMAGES,
+        title=clean_title(title),
+        file_name=(files[0].filename or "image")[:255],
         file_size=saved.size,
         file_sha256=saved.sha256,
         temp_path=str(saved.path),
@@ -191,6 +232,22 @@ async def post_video(
 ):
     profile = await get_owned_profile(db, account, profile_id)
     return await create_video_extraction(db, profile, file, background, title)
+
+
+@router.post(
+    "/profiles/{profile_id}/extractions/images", response_model=ExtractionOut, status_code=202
+)
+async def post_images(
+    profile_id: int,
+    files: list[UploadFile],
+    background: BackgroundTasks,
+    db: SessionDep,
+    account: CurrentAccount,
+    title: Annotated[str | None, Form(max_length=255)] = None,
+):
+    """Text of several images, in the order of `files`."""
+    profile = await get_owned_profile(db, account, profile_id)
+    return await create_images_extraction(db, profile, files, background, title)
 
 
 @router.get("/profiles/{profile_id}/extractions/video", response_model=ExtractionOut)

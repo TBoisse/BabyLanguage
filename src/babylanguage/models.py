@@ -45,6 +45,7 @@ class SourceType(StrEnum):
     TEXT = "text"
     YOUTUBE = "youtube"
     VIDEO = "video"
+    IMAGES = "images"  # photos or screenshots, read in the order chosen by the user
 
 
 class ExtractionStatus(StrEnum):
@@ -187,12 +188,14 @@ class Extraction(Base):
     # Annotated text: [[text, lemma_id | None], …] (None = not a vocabulary word).
     segments: Mapped[list | None] = mapped_column(JSONB)
     source_url: Mapped[str | None] = mapped_column(String(2048))  # YouTube (case 2)
-    # Uploaded video (case 3): the file is not kept, only its metadata, which lets us
+    # Uploaded video or images (name of the first one): files are not kept, only its metadata, which lets us
     # recognise an already processed video without uploading it again.
     file_name: Mapped[str | None] = mapped_column(String(255))
     file_size: Mapped[int | None] = mapped_column(BigInteger)
     file_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
-    temp_path: Mapped[str | None] = mapped_column(String(512))  # video waiting to be transcribed
+    temp_path: Mapped[str | None] = mapped_column(
+        String(512)
+    )  # video, or directory of images, waiting to be processed
     status: Mapped[ExtractionStatus] = mapped_column(
         _enum(ExtractionStatus, "extraction_status"), default=ExtractionStatus.PENDING
     )

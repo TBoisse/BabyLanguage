@@ -244,7 +244,13 @@ async def extract_page(request: Request, db: SessionDep, profile: WebProfile, er
         )
     ).all()
     return render(
-        request, "extract.html", nav="extract", profile=profile, history=history, error=error
+        request,
+        "extract.html",
+        nav="extract",
+        profile=profile,
+        history=history,
+        max_images=extraction_api.MAX_IMAGES,
+        error=error,
     )
 
 
@@ -289,6 +295,23 @@ async def extract_video(
     try:
         extraction = await extraction_api.create_video_extraction(
             db, profile, file, background, title
+        )
+    except HTTPException as exc:
+        return RedirectResponse(f"/extract?error={exc.detail}", status_code=303)
+    return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
+
+
+@router.post("/extract/images")
+async def extract_images(
+    db: SessionDep,
+    profile: WebProfile,
+    background: BackgroundTasks,
+    files: list[UploadFile],
+    title: Annotated[str, Form()] = "",
+):
+    try:
+        extraction = await extraction_api.create_images_extraction(
+            db, profile, files, background, title
         )
     except HTTPException as exc:
         return RedirectResponse(f"/extract?error={exc.detail}", status_code=303)

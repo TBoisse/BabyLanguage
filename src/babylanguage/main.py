@@ -41,7 +41,7 @@ async def sync_languages() -> None:
 
 async def fail_interrupted_extractions() -> None:
     """Extractions in progress during a restart will not resume (in-memory tasks): mark
-    them as failed and delete orphaned temporary videos."""
+    them as failed and delete orphaned temporary files."""
     async with SessionLocal() as db:
         stale = (
             await db.scalars(
@@ -58,8 +58,7 @@ async def fail_interrupted_extractions() -> None:
             extraction.error = "Extraction interrompue par un redémarrage du serveur : la relancer."
         await db.commit()
     for path in uploads.upload_dir().iterdir():
-        if path.is_file():
-            path.unlink(missing_ok=True)
+        uploads.discard(path)
 
 
 @asynccontextmanager

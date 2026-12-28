@@ -1,9 +1,11 @@
-"""Uploaded videos: no file storage. The video is written to a temporary file, transcribed,
-then deleted; only its metadata (name, size, SHA-256) is kept so it never has to be
-uploaded again."""
+"""Uploaded videos and images: no file storage. They are written to temporary files, processed,
+then deleted; only their metadata (name, size, SHA-256) is kept so that a source is never
+processed twice."""
 
 import hashlib
+import shutil
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -30,11 +32,12 @@ def upload_dir() -> Path:
     return path
 
 
-def save_temporary(data: BinaryIO, filename: str) -> SavedUpload:
-    """Copies the stream into a temporary file while computing its size and hash."""
-    limit = get_settings().max_upload_mb * 1024 * 1024
-    suffix = Path(filename).suffix.lower()[:16]
-    path = upload_dir() / f"{uuid.uuid4().hex}{suffix}"
+def _limit() -> int:
+    return get_settings().max_upload_mb * 1024 * 1024
+
+
+def _save(data: BinaryIO, path: Path, limit: int) -> SavedUpload:
+    """Copies the stream into `path` while computing its size and hash."""
     digest = hashlib.sha256()
     size = 0
     try:
@@ -51,6 +54,37 @@ def save_temporary(data: BinaryIO, filename: str) -> SavedUpload:
     return SavedUpload(path, size, digest.hexdigest())
 
 
+def save_temporary(data: BinaryIO, filename: str) -> SavedUpload:
+    suffix = Path(filename).suffix.lower()[:16]
+    return _save(data, upload_dir() / f"{uuid.uuid4().hex}{suffix}", _limit())
+
+
+def save_images(images: Iterable[BinaryIO]) -> SavedUpload:
+    """Images of one extraction, in a temporary directory. The hash depends on their order."""
+    directory = upload_dir() / uuid.uuid4().hex
+    directory.mkdir()
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        for i, data in enumerate(images):
+            saved = _save(data, directory / f"{i:04}", _limit() - size)
+            size += saved.size
+            digest.update(bytes.fromhex(saved.sha256))
+    except BaseException:
+        discard(directory)
+        raise
+    return SavedUpload(directory, size, digest.hexdigest())
+
+
+def saved_images(directory: Path) -> list[Path]:
+    """In the order they were sent."""
+    return sorted(directory.iterdir())
+
+
 def discard(path: str | Path | None) -> None:
-    if path:
-        Path(path).unlink(missing_ok=True)
+    if not path:
+        return
+    if (path := Path(path)).is_dir():
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        path.unlink(missing_ok=True)
