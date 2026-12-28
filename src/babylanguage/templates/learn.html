@@ -11,7 +11,7 @@
     <ul class="flex flex-col gap-1">
       {% for step in steps %}
       <li>
-        <a href="/learn/{{ step.key }}" class="block rounded-lg px-3 py-2.5 hover:bg-surface">
+        <a href="/learn/{{ step.key }}" class="block rounded-lg px-3 py-2 hover:bg-surface">
           <span class="flex items-baseline justify-between gap-3">
             <span>{{ PART_LABELS[step.key] }}</span>
             <span class="text-sm tabular-nums {{ 'text-neutral-300' if step.left else 'text-accent' }}">{% if step.total %}{{ step.done }} / {{ step.total }}{% else %}Rien aujourd'hui{% endif %}</span>

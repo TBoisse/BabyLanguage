@@ -15,7 +15,7 @@
   <section>
     <ul class="flex flex-col gap-1">
       {% for p in profiles %}
-      <li class="flex items-center gap-3 rounded-lg px-3 py-2.5 {{ 'bg-surface' if profile and p.id == profile.id }}">
+      <li class="flex items-center gap-3 rounded-lg px-3 py-2 {{ 'bg-surface' if profile and p.id == profile.id }}">
         <form method="post" action="/profile/{{ p.id }}/select" class="flex-1">
           <button class="w-full text-left">{{ LANGUAGES[p.source_lang].name }} <span class="text-neutral-500">→ {{ LANGUAGES[p.target_lang].name }}</span></button>
         </form>
@@ -35,7 +35,7 @@
       <label class="flex flex-col gap-1 text-sm text-neutral-400">Nouveaux mots / jour
         <input type="number" name="daily_learning" min="0" max="1000" value="{{ profile.daily_learning }}">
       </label>
-      <fieldset class="col-span-2 mt-1 flex flex-col text-sm">
+      <fieldset class="col-span-2 mt-3 flex flex-col text-sm">
         <legend class="mb-1 text-neutral-400">Entraînement</legend>
         {% for part, label in PART_LABELS.items() %}
         <label class="flex cursor-pointer items-center justify-between gap-3 py-2">{{ label }}

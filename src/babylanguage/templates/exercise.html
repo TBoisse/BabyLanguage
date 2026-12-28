@@ -14,36 +14,40 @@
   </div>
 
   {% if kind == "reading" %}
-  <h1 class="font-medium">{{ title }}</h1>
-  {{ annotated_text(segments, by_id) }}
+  <section class="flex flex-col gap-3">
+    <h1 class="font-medium">{{ title }}</h1>
+    {{ annotated_text(segments, by_id) }}
+  </section>
   <button type="button" id="exercise-next" class="btn-accent py-3">Texte lu</button>
 
-  {% elif kind == "speaking" %}
-  <p lang="{{ lang }}" class="text-2xl leading-relaxed">{{ item.sentence }}</p>
-  <button type="button" id="record" class="btn-ghost py-3">Enregistrer</button>
-
   {% else %}
-  <form id="answer-form" class="flex flex-col gap-4">
-    {% if kind == "listening" %}
-    <button type="button" id="speak" data-sentence="{{ item.sentence }}" data-left="{{ listens_left }}" class="btn-ghost py-3" {{ 'disabled' if not listens_left }}>Écouter ({{ listens_left }})</button>
-    <input name="answer" required lang="{{ lang }}" maxlength="1000" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Phrase entendue" placeholder="Écrire la phrase entendue">
-    {% else %}
-    <p lang="{{ lang }}" class="text-2xl leading-loose">{{ item.sentence[:item.gap_start] }}<input name="answer" required maxlength="100" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Mot manquant" class="mx-1 w-40 px-2 py-0.5">{{ item.sentence[item.gap_end:] }}</p>
-    {% if hint and hint.translation %}<p class="text-neutral-400">{{ hint.translation }}</p>{% endif %}
-    {% endif %}
-    <button id="check" class="btn-accent py-3">Vérifier</button>
-  </form>
-  {% endif %}
+  <section class="flex flex-col gap-4">
+    {% if kind == "speaking" %}
+    <p lang="{{ lang }}" class="text-2xl leading-relaxed">{{ item.sentence }}</p>
+    <button type="button" id="record" class="btn-ghost py-3">Enregistrer</button>
 
-  {% if kind != "reading" %}
-  <div class="flex flex-col gap-4" aria-live="polite">
-    <div>
-      <p id="correction-verdict" class="text-sm text-neutral-400">{{ attempts_left }} essai{{ "s" if attempts_left > 1 }}</p>
-      <p id="correction-pieces" lang="{{ lang }}" class="mt-1 text-lg"></p>
-      <p id="correction-heard" lang="{{ lang }}" class="mt-1 text-sm text-neutral-400"></p>
+    {% else %}
+    <form id="answer-form" class="flex flex-col gap-4">
+      {% if kind == "listening" %}
+      <button type="button" id="speak" data-sentence="{{ item.sentence }}" data-left="{{ listens_left }}" class="btn-ghost py-3" {{ 'disabled' if not listens_left }}>Écouter ({{ listens_left }})</button>
+      <input name="answer" required lang="{{ lang }}" maxlength="1000" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Phrase entendue" placeholder="Écrire la phrase entendue">
+      {% else %}
+      <p lang="{{ lang }}" class="text-2xl leading-loose">{{ item.sentence[:item.gap_start] }}<input name="answer" required maxlength="100" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Mot manquant" class="mx-1 w-40 px-2 py-0.5">{{ item.sentence[item.gap_end:] }}</p>
+      {% if hint and hint.translation %}<p class="text-neutral-400">{{ hint.translation }}</p>{% endif %}
+      {% endif %}
+      <button id="check" class="btn-accent py-3">Vérifier</button>
+    </form>
+    {% endif %}
+
+    <div class="flex flex-col gap-4" aria-live="polite">
+      <div>
+        <p id="correction-verdict" class="text-sm text-neutral-400">{{ attempts_left }} essai{{ "s" if attempts_left > 1 }}</p>
+        <p id="correction-pieces" lang="{{ lang }}" class="mt-1 text-lg"></p>
+        <p id="correction-heard" lang="{{ lang }}" class="mt-1 text-sm text-neutral-400"></p>
+      </div>
+      <button type="button" id="exercise-next" class="btn-accent hidden py-3">Suivant</button>
     </div>
-    <button type="button" id="exercise-next" class="btn-accent hidden py-3">Suivant</button>
-  </div>
+  </section>
   {% endif %}
 </div>
 {% endblock %}

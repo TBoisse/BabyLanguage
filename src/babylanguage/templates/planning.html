@@ -31,7 +31,7 @@
 </section>
 
 <section class="mt-6">
-  <div class="grid grid-cols-7 gap-1.5 text-center text-xs text-neutral-500">
+  <div class="grid grid-cols-7 gap-1 md:gap-2 text-center text-xs text-neutral-500">
     {% for d in ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"] %}<div class="pb-1">{{ d }}</div>{% endfor %}
     {% for _ in range(agenda[0].day.weekday()) %}<div></div>{% endfor %}
     {% for day in agenda %}

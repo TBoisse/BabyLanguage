@@ -25,13 +25,13 @@
       </a>
       {% endfor %}
       {% if profile %}
-      <a href="/profile" class="ml-auto rounded-lg border border-line px-3 py-1.5 text-xs uppercase tracking-wide text-neutral-400 hover:text-neutral-100">{{ profile.source_lang }} → {{ profile.target_lang }}</a>
+      <a href="/profile" class="ml-auto rounded-lg border border-line px-3 py-2 text-xs uppercase tracking-wide text-neutral-400 hover:text-neutral-100">{{ profile.source_lang }} → {{ profile.target_lang }}</a>
       {% endif %}
     </nav>
   </header>
   {% endif %}
 
-  <main class="mx-auto max-w-6xl px-4 pt-4 {{ 'pb-28 md:pb-10' if nav else 'pb-10' }} md:px-6 md:pt-6">
+  <main class="mx-auto max-w-6xl px-4 pt-4 {{ 'pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8' if nav else 'pb-8' }} md:px-6 md:pt-6">
     {% block content %}{% endblock %}
   </main>
 
@@ -51,7 +51,7 @@
   {% endif %}
 
   <div id="word-menu" class="fixed z-30 hidden w-56 overflow-hidden rounded-lg border border-line bg-surface py-1 text-sm shadow-xl" role="menu">
-    <div id="word-menu-info" class="border-b border-line px-3 pb-2 pt-1.5">
+    <div id="word-menu-info" class="border-b border-line px-3 pb-2 pt-1">
       <p><span id="word-menu-lemma" class="font-medium"></span> <span id="word-menu-reading" class="text-xs text-neutral-400"></span></p>
       <p id="word-menu-translation" class="text-neutral-400"></p>
     </div>

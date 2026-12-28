@@ -4,7 +4,7 @@
 {% block content %}
 {% if coverage.total %}
 {% set c = coverage %}
-<section id="coverage" class="mb-3" aria-label="États des {{ c.total }} mots les plus fréquents">
+<section id="coverage" class="mb-4" aria-label="États des {{ c.total }} mots les plus fréquents">
   <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
     <span class="text-red-400"><span class="text-lg font-semibold tabular-nums"><span data-coverage="seen">{{ c.percent(c.seen) }}</span> %</span> vus</span>
     <span class="text-orange-400"><span class="text-lg font-semibold tabular-nums"><span data-coverage="studying">{{ c.percent(c.to_learn + c.learning) }}</span> %</span> à apprendre + en cours</span>
@@ -18,10 +18,10 @@
   </div>
 </section>
 {% endif %}
-<form id="word-filters" method="get" class="sticky top-0 z-10 -mx-4 mb-3 flex flex-col gap-2 bg-primary/95 px-4 pb-2 pt-1 backdrop-blur md:top-[57px] md:-mx-6 md:flex-row md:px-6">
+<form id="word-filters" method="get" class="sticky top-0 z-10 -mx-4 mb-4 flex flex-col gap-2 bg-primary/95 px-4 py-2 backdrop-blur md:top-[53px] md:-mx-6 md:flex-row md:px-6">
   <label class="relative flex-1">
-    <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500">{{ icon("search", "size-4") }}</span>
-    <input name="q" value="{{ q }}" placeholder="Rechercher" autocomplete="off" class="w-full pl-9">
+    <span class="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-neutral-500">{{ icon("search", "size-4") }}</span>
+    <input name="q" value="{{ q }}" placeholder="Rechercher" autocomplete="off" class="w-full pl-8">
   </label>
   <div class="flex gap-1 overflow-x-auto text-sm">
     {% for value, label in [("", "Tous"), ("unknown", "Inconnus"), ("seen", "Vus"), ("to_learn", "À apprendre"), ("learning", "En cours"), ("known", "Appris")] %}
