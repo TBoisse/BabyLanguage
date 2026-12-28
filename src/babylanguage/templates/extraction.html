@@ -13,6 +13,7 @@
   <div class="mb-3 flex gap-1 text-sm" role="tablist">
     <button type="button" data-tab="words" class="tab rounded-lg border border-accent px-3 py-2 text-accent">Mots</button>
     <button type="button" data-tab="text" class="tab rounded-lg border border-line px-3 py-2 text-neutral-400">Texte</button>
+    <button type="button" id="copy-text" class="ml-auto px-3 py-2 text-neutral-400 hover:text-neutral-100">Copier le texte</button>
   </div>
   {% endif %}
   <div data-flex data-panel="words" class="flex flex-col">{{ word_list(words, "Aucun mot retenu dans cette source.") }}</div>

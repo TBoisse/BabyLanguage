@@ -293,6 +293,15 @@ if (colorToggles && annotated) {
   });
 }
 
+document.getElementById("copy-text")?.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(annotated.textContent); // absent without HTTPS
+    toast("Texte copié");
+  } catch {
+    toast("Copie impossible dans ce navigateur");
+  }
+});
+
 // Title of an extraction: editable at any time; emptied = default title (first words).
 const titleInput = document.getElementById("extraction-title");
 if (titleInput) {

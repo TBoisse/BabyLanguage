@@ -2,6 +2,7 @@
 (faster-whisper, `stt` extra). Synchronous, long-running functions."""
 
 import io
+import logging
 import re
 import tempfile
 from functools import lru_cache
@@ -9,10 +10,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from youtube_transcript_api import YouTubeTranscriptApi
-from youtube_transcript_api._errors import CouldNotRetrieveTranscript
+from youtube_transcript_api._errors import CouldNotRetrieveTranscript, RequestBlocked
+from youtube_transcript_api.proxies import GenericProxyConfig
 
 from babylanguage.config import get_settings
 from babylanguage.languages import get_language
+
+log = logging.getLogger(__name__)
 
 _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
@@ -43,16 +47,26 @@ def youtube_subtitles(video_id: str, source: str) -> str | None:
     """Subtitles in the source language (manual ones preferred), or None."""
     lang = get_language(source)
     accepted = {source, *lang.youtube_codes}
+    proxy = get_settings().youtube_proxy
+    client = YouTubeTranscriptApi(GenericProxyConfig(proxy) if proxy else None)
     try:
-        transcripts = list(YouTubeTranscriptApi().list(video_id))
+        transcripts = list(client.list(video_id))
+        matching = [t for t in transcripts if t.language_code.split("-")[0] in accepted]
+        if not matching:
+            return None
+        matching.sort(key=lambda t: t.is_generated)
+        fetched = matching[0].fetch()
+    except RequestBlocked:
+        log.warning("Subtitles of %s: YouTube blocks this IP address", video_id)
+        return None
     except CouldNotRetrieveTranscript:
         return None
-    matching = [t for t in transcripts if t.language_code.split("-")[0] in accepted]
-    if not matching:
-        return None
-    matching.sort(key=lambda t: t.is_generated)
-    fetched = matching[0].fetch()
     return "\n".join(snippet.text for snippet in fetched)
+
+
+def _is_blocked(message: str) -> bool:
+    """YouTube refuses this IP address (usual for hosting providers), not this video."""
+    return "not a bot" in message or "HTTP Error 429" in message
 
 
 def download_youtube_audio(url: str, directory: Path) -> Path:
@@ -65,9 +79,19 @@ def download_youtube_audio(url: str, directory: Path) -> Path:
         "outtmpl": str(directory / "%(id)s.%(ext)s"),
         "quiet": True,
     }
-    with yt_dlp.YoutubeDL(options) as ydl:
-        info = ydl.extract_info(url, download=True)
-        return Path(ydl.prepare_filename(info))
+    if proxy := get_settings().youtube_proxy:
+        options["proxy"] = proxy
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=True)
+            return Path(ydl.prepare_filename(info))
+    except yt_dlp.utils.DownloadError as exc:
+        log.warning("Download of %s failed: %s", url, exc)
+        if _is_blocked(str(exc)):
+            raise MediaError(
+                "YouTube bloque le serveur : envoyer le fichier de la vidéo ou coller son texte."
+            ) from exc
+        raise MediaError("Vidéo YouTube inaccessible.") from exc
 
 
 @lru_cache(maxsize=1)

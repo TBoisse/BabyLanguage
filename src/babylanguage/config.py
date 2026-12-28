@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     # Uploaded videos: temporary file, deleted as soon as transcription is done.
     upload_dir: str = "/tmp/babylanguage-uploads"
 
+    # HTTP proxy for YouTube only (subtitles and audio), e.g. "http://user:password@host:port":
+    # YouTube blocks the IP addresses of most hosting providers. Empty: direct connection.
+    youtube_proxy: str = ""
+
     # faster-whisper model used when a video has no subtitles.
     whisper_model: str = "small"
     max_upload_mb: int = 500

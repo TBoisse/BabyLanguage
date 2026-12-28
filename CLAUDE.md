@@ -98,6 +98,7 @@ Configuration through environment variables prefixed with `BL_` (see `config.py`
 
 ### Known pitfalls
 
+- YouTube blocks the VPS's IP address ("Sign in to confirm you're not a bot"), for subtitles and yt-dlp alike: `BL_YOUTUBE_PROXY` (residential HTTP proxy) sends both through a proxy.
 - Kong: routes use `preserve_host: true` and static URLs are relative (`url_for(...).path`); otherwise the app generates links to `http://app:8000`.
 - `av` pinned `<19` in the `stt` extra: faster-whisper 1.2.1 calls `av.open(metadata_errors=…)`, removed in PyAV 19.
 - wordfreq writes Greek without final sigma (`τουσ`): `pipeline.from_wordfreq` / `wordfreq_key` do the conversion.
