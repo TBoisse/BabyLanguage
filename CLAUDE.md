@@ -83,6 +83,7 @@ Configuration through environment variables prefixed with `BL_` (see `config.py`
   - Commands (in `mobile/`, JDK 17 + `ANDROID_HOME`): `./gradlew assembleDebug`, `./gradlew assembleRelease` (APK in `app/build/outputs/apk/`), `./gradlew lint`.
   - Server URL = `BuildConfig.API_URL`, fixed at build time: `https://15.235.198.251` by default, `api.url=` in `mobile/local.properties` to override. Release builds are HTTPS only; debug builds allow cleartext (local server).
   - Release signing: `mobile/keystore.properties` (git-ignored); without it the release APK is signed with the debug key.
+- `assets/logo/`: official logo (SVG + 1024 px PNG): `logo-{sans-fond,rond,carre,carre-arrondi}`, green on black, and `…-inverse`, black on green. The website serves copies from `static/img/` (`logo.svg` = sans-fond, `favicon.svg`/`.png` = rond): update them together.
 
 ### Data model (non-obvious points)
 

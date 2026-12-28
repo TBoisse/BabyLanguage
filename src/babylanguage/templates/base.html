@@ -13,12 +13,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0a0a0a">
   <title>{% block title %}BabyLanguage{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='img/favicon.svg').path }}">
+  <link rel="alternate icon" type="image/png" sizes="96x96" href="{{ url_for('static', path='img/favicon.png').path }}">
   <link rel="stylesheet" href="{{ url_for('static', path='css/app.css').path }}">
 </head>
 <body class="min-h-dvh" {% if profile %}data-profile="{{ profile.id }}"{% endif %}>
   {% if nav %}
+  {% set logo = url_for('static', path='img/logo.svg').path %}
+  <a href="/" class="mx-auto mt-3 block w-fit md:hidden"><img src="{{ logo }}" alt="Accueil" width="40" height="40" class="size-10"></a>
   <header class="sticky top-0 z-20 hidden border-b border-line bg-primary/95 backdrop-blur md:block">
     <nav class="mx-auto flex max-w-6xl items-center gap-1 px-6 py-2">
+      <a href="/" class="mr-2 shrink-0"><img src="{{ logo }}" alt="Accueil" width="36" height="36" class="size-9"></a>
       {% for key, href, label in nav_items %}
       <a href="{{ href }}" class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm {{ 'bg-surface text-accent' if nav == key else 'text-neutral-400 hover:text-neutral-100' }}">
         {{ icon(key, "size-5") }}<span>{{ label }}</span>
