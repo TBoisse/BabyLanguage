@@ -22,6 +22,7 @@ from babylanguage.models import (
     ProgramPass,
 )
 from babylanguage.nlp.exercises import Gap, Sentence, pick_sentences
+from babylanguage.services import learning
 from babylanguage.training import (
     MAX_ATTEMPTS,
     MAX_LISTENS,
@@ -62,6 +63,20 @@ class KindProgress:
 class Exercise:
     item: ProgramItem
     number: int  # which pass over this item is next (1 = first)
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    """Part of today's training."""
+
+    key: str  # "vocabulary" or an `ExerciseKind`
+    done: int
+    total: int
+    overall: KindProgress | None = None  # over the whole program
+
+    @property
+    def left(self) -> int:
+        return max(0, self.total - self.done)
 
 
 def enabled_kinds(profile: Profile) -> list[ExerciseKind]:
@@ -204,6 +219,23 @@ async def progress(
         quota = daily_quota(target.total, done, done_today, program.started_on, today)
         result[kind] = KindProgress(done, target.total, done_today, quota)
     return result
+
+
+async def training_steps(db: AsyncSession, profile: Profile, today: date) -> list[Step]:
+    """Today's training, in order: parts switched on in the profile."""
+    program = await get_program(db, profile)
+    if needs_program(profile, program):
+        return []
+    steps = []
+    if profile.train_vocabulary:
+        study = await learning.preview(db, profile, today)
+        steps.append(Step("vocabulary", study.done, study.total))
+    if program:
+        by_kind = await progress(db, program, today)
+        for kind in enabled_kinds(profile):
+            p = by_kind[kind]
+            steps.append(Step(kind.value, min(p.done_today, p.quota), p.quota, p))
+    return steps
 
 
 async def next_exercise(db: AsyncSession, program: Program, kind: ExerciseKind) -> Exercise | None:

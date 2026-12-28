@@ -5,6 +5,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, HttpU
 
 from babylanguage.models import ExtractionStatus, SourceType, WordStatus
 from babylanguage.services.vocabulary import WordAction
+from babylanguage.training import ExerciseKind, Level
 
 
 class ORM(BaseModel):
@@ -175,11 +176,76 @@ class AccountSummaryOut(BaseModel):
     encountered: int
 
 
+class ProgressOut(ORM):
+    done: int
+    total: int
+
+
+class StepOut(ORM):
+    """Part of today's training."""
+
+    key: str  # "vocabulary" or an exercise kind
+    done: int
+    total: int
+    overall: ProgressOut | None = None  # over the whole program
+
+
 class PlanningOut(BaseModel):
     today: StudyOut
+    training: list[StepOut]  # empty until the texts of the program are chosen
     counts: dict[WordStatus, int]
     agenda: list[AgendaDayOut]
     summary: AccountSummaryOut  # account-wide figures (home screen of the mobile app)
+
+
+class ProgramOut(BaseModel):
+    level: Level
+    level_name: str
+    day: int  # 1 = first day; goes past `duration` once the program is over
+    duration: int
+
+
+class LevelOut(BaseModel):
+    level: Level
+    name: str
+    texts: int  # to choose
+    per_day: dict[ExerciseKind, int]
+
+
+class ProgramTextOut(ORM):
+    id: int
+    title: str
+    sentences: int  # usable for the exercises
+
+
+class TrainingOut(BaseModel):
+    program: ProgramOut | None
+    steps: list[StepOut]
+    # A program must be started before any training: `levels` and `texts` to choose from.
+    choosing: bool
+    levels: list[LevelOut] = []
+    texts: list[ProgramTextOut] = []
+
+
+class ProgramIn(BaseModel):
+    level: Level
+    extraction_ids: list[int] = Field(max_length=100)
+
+
+class ExerciseOut(BaseModel):
+    item_id: int
+    kind: ExerciseKind
+    number: int  # to send back with the answer
+    done_today: int
+    quota: int
+    attempts_left: int
+    listens_left: int
+    extraction_id: int | None = None  # reading
+    title: str | None = None  # reading
+    sentence: str | None = None  # listening (to be spoken) and speaking
+    # Writing: text around the blanks (one more than there are blanks) and their translations.
+    parts: list[str] = []
+    hints: list[str | None] = []
 
 
 class PassIn(BaseModel):

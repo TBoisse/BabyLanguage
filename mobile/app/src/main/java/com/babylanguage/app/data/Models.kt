@@ -6,6 +6,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -52,12 +53,40 @@ data class Profile(
     @SerialName("target_lang") val targetLang: String,
     @SerialName("daily_known") val dailyKnown: Int,
     @SerialName("daily_learning") val dailyLearning: Int,
-)
+    // Parts of the training switched on.
+    @SerialName("train_vocabulary") val trainVocabulary: Boolean = true,
+    @SerialName("train_reading") val trainReading: Boolean = true,
+    @SerialName("train_listening") val trainListening: Boolean = true,
+    @SerialName("train_speaking") val trainSpeaking: Boolean = true,
+    @SerialName("train_writing") val trainWriting: Boolean = true,
+) {
+    fun trains(part: Part): Boolean = when (part) {
+        Part.Vocabulary -> trainVocabulary
+        Part.Reading -> trainReading
+        Part.Listening -> trainListening
+        Part.Speaking -> trainSpeaking
+        Part.Writing -> trainWriting
+    }
+}
+
+/** Parts of the training, in the order they are done. */
+enum class Part(val key: String, val label: String) {
+    Vocabulary("vocabulary", "Vocabulaire"),
+    Reading("reading", "Lecture"),
+    Listening("listening", "Compréhension orale"),
+    Speaking("speaking", "Expression orale"),
+    Writing("writing", "Expression écrite"),
+    ;
+
+    companion object {
+        fun of(key: String): Part? = entries.find { it.key == key }
+    }
+}
 
 @Serializable
 data class Extraction(
     val id: Int,
-    @SerialName("source_type") val sourceType: String, // text | youtube | video
+    @SerialName("source_type") val sourceType: String, // text | youtube | video | images
     val title: String, // displayed title: custom one, otherwise the first words of the text
     @SerialName("custom_title") val customTitle: String? = null,
     val status: String, // pending | processing | done | failed
@@ -94,6 +123,73 @@ data class StudyCard(@SerialName("item_id") val itemId: Int, val word: Word, val
 data class Study(val day: String, val done: Int, val total: Int, val card: StudyCard? = null)
 
 @Serializable
+data class Progress(val done: Int, val total: Int)
+
+/** Part of today's training; `overall`: over the whole program. */
+@Serializable
+data class Step(val key: String, val done: Int, val total: Int, val overall: Progress? = null) {
+    val left: Int get() = maxOf(0, total - done)
+}
+
+@Serializable
+data class Program(
+    @SerialName("level_name") val levelName: String,
+    val day: Int, // goes past `duration` once the program is over
+    val duration: Int,
+)
+
+@Serializable
+data class Level(
+    val level: String,
+    val name: String,
+    val texts: Int, // to choose
+    @SerialName("per_day") val perDay: Map<String, Int>,
+) {
+    fun perDay(part: Part): Int = perDay[part.key] ?: 0
+}
+
+@Serializable
+data class ProgramText(val id: Int, val title: String, val sentences: Int)
+
+/** Today's training or, when `choosing`, what is needed to start a program. */
+@Serializable
+data class Training(
+    val program: Program? = null,
+    val steps: List<Step> = emptyList(),
+    val choosing: Boolean = false,
+    val levels: List<Level> = emptyList(),
+    val texts: List<ProgramText> = emptyList(),
+)
+
+@Serializable
+data class Exercise(
+    @SerialName("item_id") val itemId: Int,
+    val number: Int, // sent back with the answer
+    @SerialName("done_today") val doneToday: Int,
+    val quota: Int,
+    @SerialName("attempts_left") val attemptsLeft: Int,
+    @SerialName("listens_left") val listensLeft: Int,
+    @SerialName("extraction_id") val extractionId: Int? = null,
+    val title: String? = null,
+    val sentence: String? = null,
+    /** Writing: text around the blanks (one more than there are blanks). */
+    val parts: List<String> = emptyList(),
+    val hints: List<String?> = emptyList(),
+)
+
+@Serializable
+data class Correction(
+    val correct: Boolean,
+    @SerialName("attempts_left") val attemptsLeft: Int, // 0: over, `pieces` gives the solution
+    val pieces: List<JsonArray> = emptyList(),
+    val blanks: List<Boolean> = emptyList(),
+    val transcript: String? = null,
+) {
+    /** Expected text in pieces: found in the answer or not, null for punctuation. */
+    fun piecePairs(): List<Pair<String, Boolean?>> = pieces.map { it[0].jsonPrimitive.content to it[1].jsonPrimitive.booleanOrNull }
+}
+
+@Serializable
 data class AgendaDay(val day: String, val due: Int)
 
 @Serializable
@@ -102,6 +198,8 @@ data class PlanningSummary(val profiles: Int, val known: Int, val learning: Int,
 @Serializable
 data class Planning(
     val today: Study,
+    /** Empty until the texts of the program are chosen. */
+    val training: List<Step> = emptyList(),
     val counts: Map<String, Int>,
     val agenda: List<AgendaDay>,
     val summary: PlanningSummary,

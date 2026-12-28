@@ -2,11 +2,17 @@
 
 package com.babylanguage.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,8 +24,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,25 +36,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.babylanguage.app.data.Api
 import com.babylanguage.app.data.ExtractionDetail
 import com.babylanguage.app.data.Session
-import com.babylanguage.app.data.Word
 import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.ui.Palette
+import com.babylanguage.app.ui.components.AnnotatedText
 import com.babylanguage.app.ui.components.Card
 import com.babylanguage.app.ui.components.Chip
 import com.babylanguage.app.ui.components.Empty
@@ -59,7 +58,6 @@ import com.babylanguage.app.ui.components.Loading
 import com.babylanguage.app.ui.components.WordMenu
 import com.babylanguage.app.ui.components.WordRow
 import com.babylanguage.app.ui.components.rememberWordMenu
-import com.babylanguage.app.ui.textBackground
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
@@ -75,7 +73,7 @@ fun ExtractionScreen(session: Session, nav: NavHostController, id: Int) {
     var error by remember { mutableStateOf<String?>(null) }
     var view by rememberSaveable { mutableStateOf("words") }
     var title by remember { mutableStateOf<String?>(null) } // being edited; null = not loaded
-    var textColors by remember { mutableStateOf(true) } // always on when the screen opens
+    val context = LocalContext.current
 
     // Load, then poll while a video is still being processed in the background.
     LaunchedEffect(id) {
@@ -155,6 +153,12 @@ fun ExtractionScreen(session: Session, nav: NavHostController, id: Int) {
                     Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Chip("Mots", view == "words") { view = "words" }
                         Chip("Texte", view == "text") { view = "text" }
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "Copier le texte",
+                            color = Palette.muted,
+                            modifier = Modifier.clickable { copyText(context, detail) }.padding(horizontal = 4.dp, vertical = 8.dp),
+                        )
                     }
                 }
                 if (view == "words" || !hasText) {
@@ -163,7 +167,9 @@ fun ExtractionScreen(session: Session, nav: NavHostController, id: Int) {
                         if (detail.words.isEmpty()) item { Empty("Aucun mot retenu dans cette source.") }
                     }
                 } else {
-                    AnnotatedText(detail, textColors, { textColors = it }) { menu.open(it, withInfo = true) }
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                        AnnotatedText(detail) { menu.open(it, withInfo = true) }
+                    }
                 }
             }
         }
@@ -171,37 +177,13 @@ fun ExtractionScreen(session: Session, nav: NavHostController, id: Int) {
     session.profile?.let { WordMenu(menu, it.id) }
 }
 
-@Composable
-private fun AnnotatedText(detail: ExtractionDetail, colors: Boolean, onColors: (Boolean) -> Unit, onWord: (Word) -> Unit) {
-    val byId = remember(detail.words) { detail.words.associateBy { it.lemmaId } }
-    val segments = remember(detail.segments) { detail.segmentPairs() }
-    val text = buildAnnotatedString {
-        segments.forEachIndexed { i, (part, lemmaId) ->
-            val word = lemmaId?.let(byId::get)
-            if (word == null) {
-                append(part)
-            } else {
-                // A hidden word is not coloured in the text.
-                val style = SpanStyle(background = if (colors) textBackground(word.state) else Color.Transparent)
-                withLink(LinkAnnotation.Clickable("w$i", TextLinkStyles(style)) { onWord(word) }) { append(part) }
-            }
-        }
-    }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            Text("Couleurs", color = Palette.muted)
-            Switch(
-                checked = colors,
-                onCheckedChange = onColors,
-                colors = SwitchDefaults.colors(
-                    checkedTrackColor = Palette.accent,
-                    checkedThumbColor = Palette.text,
-                    uncheckedTrackColor = Palette.line,
-                    uncheckedThumbColor = Palette.text,
-                    uncheckedBorderColor = Palette.line,
-                ),
-            )
-        }
-        Text(text, color = Palette.text, fontSize = 18.sp, lineHeight = 34.sp)
+private fun copyText(context: Context, detail: ExtractionDetail) {
+    val text = detail.segmentPairs().joinToString("") { it.first }
+    try {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(detail.title, text))
+        // Android 13+ shows its own confirmation.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Texte copié", Toast.LENGTH_SHORT).show()
+    } catch (_: RuntimeException) { // text too large for the clipboard (about 1 MB)
+        Toast.makeText(context, "Texte trop long pour être copié", Toast.LENGTH_SHORT).show()
     }
 }

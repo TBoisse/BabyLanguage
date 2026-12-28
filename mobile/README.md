@@ -67,9 +67,15 @@ keyPassword=…
 `app/src/main/java/com/babylanguage/app/`:
 
 - `MainActivity.kt`: login vs. signed-in switch, bottom bar (5 icons, the active one bigger with its title),
-  navigation (`planning`, `extract`, `vocabulary`, `learn`, `profile`, `extraction/{id}`).
+  navigation (`planning`, `extract`, `vocabulary`, `learn`, `profile`, `extraction/{id}`, `train/{part}`).
 - `data/`: `Api` (OkHttp + kotlinx.serialization, French error messages from FastAPI's `detail`), `Models`
   (API shapes, `src/babylanguage/api/schemas.py`), `Session` (token and active profile in app-private
-  SharedPreferences, account/profiles/languages).
+  SharedPreferences, account/profiles/languages), `Images` (camera photos in the cache through a `FileProvider`,
+  thumbnails, HEIC converted to JPEG before the upload), `Speech` (text-to-speech voice of the phone for the listening
+  exercises, microphone recording for the speaking ones).
 - `ui/Theme.kt`: website palette and word state colours. `ui/components/`: shared widgets, line icons, word row and
-  "⋯" menu (optimistic update). `ui/screens/`: one file per screen.
+  "⋯" menu (optimistic update), annotated text, ordered image list. `ui/screens/`: one file per screen; `LearnScreen` =
+  today's parts or the choice of a program, `StudyScreen` = vocabulary, `ExerciseScreen` = the four kinds of exercises.
+
+The microphone permission is asked at the first speaking exercise. Listening needs a voice of the learned language on the
+phone (Android settings, text-to-speech). The launcher icon and `drawable-nodpi/logo.png` come from `assets/logo/`.

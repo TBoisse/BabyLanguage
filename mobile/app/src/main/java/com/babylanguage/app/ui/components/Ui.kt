@@ -11,9 +11,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ButtonDefaults
@@ -26,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -119,6 +127,47 @@ fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> U
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
+}
+
+@Composable
+fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Palette.line)) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(Palette.accent))
+    }
+}
+
+/** Top of a part of the training: way back, name, progress of the day. */
+@Composable
+fun PartHeader(label: String, done: Int, total: Int, onBack: () -> Unit) {
+    Column(Modifier.padding(top = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "←",
+                color = Palette.muted,
+                fontSize = 20.sp,
+                modifier = Modifier.clickable(onClickLabel = "Retour", onClick = onBack).padding(top = 8.dp, bottom = 8.dp, end = 16.dp),
+            )
+            Text(label, color = Palette.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            if (total > 0) Text("$done / $total", color = Palette.muted, fontSize = 14.sp)
+        }
+        ProgressLine(done.toFloat() / maxOf(1, total), Modifier.padding(top = 4.dp))
+    }
+}
+
+/** Switch; its label is part of the touch target. */
+@Composable
+fun Toggle(label: String, checked: Boolean, modifier: Modifier = Modifier, color: Color = Palette.accent, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+    ) {
+        val track = if (checked) color else Palette.line
+        Box(Modifier.size(36.dp, 20.dp).background(track, CircleShape).padding(2.dp), contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
+            Box(Modifier.size(16.dp).background(Palette.text, CircleShape))
+        }
+        Text(label, color = Palette.muted, fontSize = 14.sp)
+    }
 }
 
 @Composable

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babylanguage.app.data.Api
+import com.babylanguage.app.data.Part
 import com.babylanguage.app.data.Profile
 import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.userMessage
@@ -47,6 +48,7 @@ import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Input
 import com.babylanguage.app.ui.components.Label
 import com.babylanguage.app.ui.components.Shape8
+import com.babylanguage.app.ui.components.Toggle
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -147,6 +149,7 @@ private fun DailySettings(session: Session, profile: Profile) {
     val scope = rememberCoroutineScope()
     var dailyKnown by rememberSaveable { mutableStateOf(profile.dailyKnown.toString()) }
     var dailyLearning by rememberSaveable { mutableStateOf(profile.dailyLearning.toString()) }
+    var parts by rememberSaveable { mutableStateOf(Part.entries.filter(profile::trains).map { it.key }) }
     var message by remember { mutableStateOf<String?>(null) }
     val number = KeyboardOptions(keyboardType = KeyboardType.Number)
 
@@ -161,6 +164,14 @@ private fun DailySettings(session: Session, profile: Profile) {
                 Input(dailyLearning, { dailyLearning = it.filter(Char::isDigit) }, "", keyboardOptions = number)
             }
         }
+        Column {
+            Label("Entraînement")
+            Part.entries.forEach { part ->
+                Toggle(part.label, part.key in parts, Modifier.fillMaxWidth()) { on ->
+                    parts = if (on) parts + part.key else parts - part.key
+                }
+            }
+        }
         Button(
             "Enregistrer",
             {
@@ -169,6 +180,7 @@ private fun DailySettings(session: Session, profile: Profile) {
                         val body = buildJsonObject {
                             put("daily_known", dailyKnown.toIntOrNull() ?: 0)
                             put("daily_learning", dailyLearning.toIntOrNull() ?: 0)
+                            Part.entries.forEach { put("train_${it.key}", it.key in parts) }
                         }
                         Api.call("/profiles/${profile.id}", "PATCH", body)
                         session.refresh()

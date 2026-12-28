@@ -8,6 +8,7 @@ from babylanguage.db import SessionDep
 from babylanguage.models import Profile, StudyItem
 from babylanguage.security import CurrentAccount
 from babylanguage.services import learning, planning, vocabulary
+from babylanguage.services import program as programs
 from babylanguage.services.common import get_owned_profile, today_for
 
 router = APIRouter(tags=["learning"])
@@ -61,6 +62,7 @@ async def get_planning(
     today = today_for(account)
     return {
         "today": await study_preview(db, profile, today),
+        "training": await programs.training_steps(db, profile, today),
         "counts": await planning.status_counts(db, profile),
         "agenda": await planning.agenda(db, profile, today, days),
         "summary": await planning.account_summary(db, account.id),

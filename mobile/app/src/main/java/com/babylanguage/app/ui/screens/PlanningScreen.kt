@@ -78,7 +78,7 @@ fun PlanningScreen(session: Session, nav: NavHostController) {
     LaunchedEffect(profile.id) { load() }
 
     val planning = data ?: return if (error != null) ErrorText(error) else Loading()
-    val remaining = planning.today.total - planning.today.done
+    val remaining = planning.training.sumOf { it.left }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -131,8 +131,8 @@ fun PlanningScreen(session: Session, nav: NavHostController) {
                         }
                     }
                     if (remaining > 0) {
-                        Button("$remaining à réviser", { nav.openTab(Tab.Learn) })
-                    } else if (planning.today.total > 0) {
+                        Button("$remaining à faire", { nav.openTab(Tab.Learn) })
+                    } else if (planning.training.any { it.total > 0 }) {
                         Text("Terminé ✓", color = Palette.accent)
                     }
                 }

@@ -1,23 +1,159 @@
-"""Exercises of the one-month training program (vocabulary: see `api/learning.py`)."""
+"""One-month training program and its exercises (vocabulary: see `api/learning.py`)."""
 
 import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Form, HTTPException, Response, UploadFile, status
 
-from babylanguage.api.schemas import CheckIn, CorrectionOut, ListenOut, PassIn, SpeechOut
+from babylanguage.api.schemas import (
+    CheckIn,
+    CorrectionOut,
+    ExerciseOut,
+    ListenOut,
+    PassIn,
+    ProgramIn,
+    SpeechOut,
+    TrainingOut,
+)
 from babylanguage.db import SessionDep
-from babylanguage.models import Account, Profile, ProgramItem
+from babylanguage.models import Account, Extraction, Profile, ProgramBlank, ProgramItem
 from babylanguage.nlp.exercises import Correction, correct, correct_blanks, masked
 from babylanguage.nlp.media import MediaError, transcribe_speech
 from babylanguage.security import CurrentAccount
 from babylanguage.services import program as programs
+from babylanguage.services import vocabulary
 from babylanguage.services.common import get_owned_profile, today_for
-from babylanguage.training import ExerciseKind
+from babylanguage.training import (
+    DURATION_DAYS,
+    MAX_ATTEMPTS,
+    MAX_LISTENS,
+    TARGETS,
+    ExerciseKind,
+    Level,
+    day_number,
+)
 
-router = APIRouter(prefix="/profiles/{profile_id}/program/items/{item_id}", tags=["program"])
+# Parts of the training, in the order they are done.
+PART_LABELS = {
+    "vocabulary": "Vocabulaire",
+    ExerciseKind.READING.value: "Lecture",
+    ExerciseKind.LISTENING.value: "Compréhension orale",
+    ExerciseKind.SPEAKING.value: "Expression orale",
+    ExerciseKind.WRITING.value: "Expression écrite",
+}
+
+# Levels of the training program, from the easiest to the hardest.
+LEVEL_LABELS = {
+    Level.EASY: "Curieux",
+    Level.MEDIUM: "Mordu",
+    Level.HARD: "Fanatique",
+}
+
+router = APIRouter(prefix="/profiles/{profile_id}/program", tags=["program"])
 
 _MAX_SPEECH_BYTES = 10 * 1024 * 1024
+
+
+async def blank_hints(
+    db: SessionDep, profile: Profile, blanks: list[ProgramBlank]
+) -> list[str | None]:
+    """Translation of each word to find."""
+    words = await vocabulary.get_words(db, profile, [b.lemma_id for b in blanks if b.lemma_id])
+    return [w.translation if (w := words.get(b.lemma_id)) else None for b in blanks]
+
+
+async def _training(db: SessionDep, account: Account, profile: Profile) -> dict:
+    today = today_for(account)
+    program = await programs.get_program(db, profile)
+    state = {
+        "program": None,
+        "steps": await programs.training_steps(db, profile, today),
+        "choosing": programs.needs_program(profile, program),
+    }
+    if program:
+        state["program"] = {
+            "level": program.level,
+            "level_name": LEVEL_LABELS[program.level],
+            "day": day_number(program.started_on, today),
+            "duration": DURATION_DAYS,
+        }
+    if state["choosing"]:
+        state["levels"] = [
+            {
+                "level": level,
+                "name": name,
+                "texts": TARGETS[level][ExerciseKind.READING].items,
+                "per_day": {kind: target.per_day for kind, target in TARGETS[level].items()},
+            }
+            for level, name in LEVEL_LABELS.items()
+        ]
+        state["texts"] = await programs.candidates(db, profile)
+    return state
+
+
+@router.get("", response_model=TrainingOut)
+async def get_training(profile_id: int, db: SessionDep, account: CurrentAccount):
+    """Today's training, or what is needed to start a program."""
+    profile = await get_owned_profile(db, account, profile_id)
+    return await _training(db, account, profile)
+
+
+@router.post("", response_model=TrainingOut, status_code=201)
+async def start_program(profile_id: int, data: ProgramIn, db: SessionDep, account: CurrentAccount):
+    profile = await get_owned_profile(db, account, profile_id)
+    try:
+        await programs.create_program(
+            db, profile, data.level, data.extraction_ids, today_for(account)
+        )
+    except programs.ProgramError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    return await _training(db, account, profile)
+
+
+@router.delete("", status_code=204)
+async def stop_program(profile_id: int, db: SessionDep, account: CurrentAccount):
+    """The progress of the program is lost."""
+    profile = await get_owned_profile(db, account, profile_id)
+    await programs.delete_program(db, profile)
+    return Response(status_code=204)
+
+
+@router.get("/exercises/{kind}", response_model=ExerciseOut | None)
+async def get_exercise(
+    profile_id: int, kind: ExerciseKind, db: SessionDep, account: CurrentAccount
+):
+    """Next exercise of a part; null when it is finished for today."""
+    profile = await get_owned_profile(db, account, profile_id)
+    program = await programs.get_program(db, profile)
+    if program is None or kind not in programs.enabled_kinds(profile):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Aucun programme en cours")
+    today = (await programs.progress(db, program, today_for(account)))[kind]
+    exercise = await programs.next_exercise(db, program, kind) if today.left_today else None
+    if exercise is None:
+        return None
+    item = exercise.item
+    result = {
+        "item_id": item.id,
+        "kind": kind,
+        "number": exercise.number,
+        "done_today": today.done_today,
+        "quota": today.quota,
+        "attempts_left": MAX_ATTEMPTS - item.attempts,
+        "listens_left": MAX_LISTENS - item.listens,
+    }
+    if kind == ExerciseKind.READING:
+        extraction = await db.get_one(Extraction, item.extraction_id)
+        return result | {"extraction_id": extraction.id, "title": extraction.display_title}
+    if kind != ExerciseKind.WRITING:
+        return result | {"sentence": item.sentence}
+    # The solution is not sent: only the text around the blanks.
+    blanks = await programs.get_blanks(db, item)
+    starts = [0, *(b.end for b in blanks)]
+    ends = [*(b.start for b in blanks), len(item.sentence)]
+    return result | {
+        "parts": [item.sentence[a:b] for a, b in zip(starts, ends, strict=True)],
+        "hints": await blank_hints(db, profile, blanks),
+    }
 
 
 async def _owned_item(
@@ -49,7 +185,7 @@ async def _correction(
     return {"correct": result.correct, "attempts_left": left, "pieces": pieces}
 
 
-@router.post("/check", response_model=CorrectionOut)
+@router.post("/items/{item_id}/check", response_model=CorrectionOut)
 async def check(
     profile_id: int, item_id: int, data: CheckIn, db: SessionDep, account: CurrentAccount
 ):
@@ -71,7 +207,7 @@ async def check(
     return {**await _correction(db, account, item, data.number, result), "blanks": found}
 
 
-@router.post("/speech", response_model=SpeechOut)
+@router.post("/items/{item_id}/speech", response_model=SpeechOut)
 async def speech(
     profile_id: int,
     item_id: int,
@@ -101,7 +237,7 @@ async def speech(
     }
 
 
-@router.post("/listens", response_model=ListenOut)
+@router.post("/items/{item_id}/listens", response_model=ListenOut)
 async def post_listen(
     profile_id: int, item_id: int, data: PassIn, db: SessionDep, account: CurrentAccount
 ):
@@ -114,7 +250,7 @@ async def post_listen(
     return {"listens_left": left}
 
 
-@router.post("/passes", status_code=204)
+@router.post("/items/{item_id}/passes", status_code=204)
 async def post_pass(
     profile_id: int, item_id: int, data: PassIn, db: SessionDep, account: CurrentAccount
 ):

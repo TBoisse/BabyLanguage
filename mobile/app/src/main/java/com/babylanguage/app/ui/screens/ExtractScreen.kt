@@ -1,11 +1,13 @@
-// Extraction: from a text, a YouTube link or a video picked on the phone, plus history.
+// Extraction: from a text, a YouTube link, a video or images of the phone, plus history.
 
 package com.babylanguage.app.ui.screens
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -49,6 +51,7 @@ import com.babylanguage.app.Tab
 import com.babylanguage.app.data.Api
 import com.babylanguage.app.data.ApiException
 import com.babylanguage.app.data.Extraction
+import com.babylanguage.app.data.Images
 import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.openExtraction
@@ -58,6 +61,7 @@ import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.Chip
 import com.babylanguage.app.ui.components.Empty
 import com.babylanguage.app.ui.components.ErrorText
+import com.babylanguage.app.ui.components.ImageList
 import com.babylanguage.app.ui.components.Input
 import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.Shape8
@@ -71,7 +75,8 @@ import kotlinx.serialization.json.putJsonArray
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import java.net.URLEncoder
 
-private val SOURCE_LABELS = mapOf("text" to "Texte", "youtube" to "YouTube", "video" to "Vidéo")
+private val SOURCE_LABELS = mapOf("text" to "Texte", "youtube" to "YouTube", "video" to "Vidéo", "images" to "Images")
+private const val MAX_IMAGES = 50 // same limit as the server
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -83,6 +88,8 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
     var text by rememberSaveable { mutableStateOf("") }
     var url by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
+    var images by rememberSaveable { mutableStateOf(emptyList<Uri>()) } // in reading order
+    var photo by rememberSaveable { mutableStateOf<Uri?>(null) } // being taken by the camera app
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf<List<Extraction>>(emptyList()) }
@@ -154,6 +161,39 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::extractVideo) }
 
+    fun addImages(added: List<Uri>) {
+        val all = (images + added).distinct()
+        images = all.take(MAX_IMAGES)
+        error = if (all.size > MAX_IMAGES) "$MAX_IMAGES images au maximum" else null
+    }
+
+    fun extractImages() = launchExtraction("Envoi…") {
+        val files = images.map { uri ->
+            val (name, size) = fileInfo(context, uri)
+            "files" to Images.filePart(context.contentResolver, uri, name, size)
+        }
+        val form = Api.multipart(*listOfNotNull(customTitle()?.let { "title" to it }).toTypedArray(), *files.toTypedArray())
+        val extraction = Api.json.decodeFromString<Extraction>(Api.call("/profiles/${profile.id}/extractions/images", "POST", multipart = form))
+        images = emptyList()
+        extraction
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)) { addImages(it) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        photo?.takeIf { taken }?.let { addImages(listOf(it)) }
+        photo = null
+    }
+
+    fun takePhoto() {
+        try {
+            val target = Images.newPhoto(context)
+            photo = target
+            camera.launch(target)
+        } catch (_: ActivityNotFoundException) {
+            error = "Aucun appareil photo sur cet appareil"
+        }
+    }
+
     fun stopSelecting() {
         selected = null
         confirmDelete = false
@@ -200,6 +240,20 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
                         Input(url, { url = it }, "https://www.youtube.com/watch?v=…", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                         Text("Sous-titres utilisés si disponibles, sinon transcription automatique.", color = Palette.muted, fontSize = 12.sp)
                         Button(busy ?: "Extraire", { extractYoutube() }, Modifier.fillMaxWidth(), enabled = busy == null && url.isNotBlank())
+                    }
+                    "images" -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                "Choisir",
+                                { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                Modifier.weight(1f),
+                                ghost = true,
+                                enabled = busy == null,
+                            )
+                            Button("Photographier", { takePhoto() }, Modifier.weight(1f), ghost = true, enabled = busy == null)
+                        }
+                        ImageList(images, enabled = busy == null) { images = it }
+                        Button(busy ?: "Extraire", { extractImages() }, Modifier.fillMaxWidth(), enabled = busy == null && images.isNotEmpty())
                     }
                     else -> Button(
                         busy ?: "Choisir une vidéo",
@@ -278,10 +332,10 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
 private fun fileInfo(context: Context, uri: Uri): Pair<String, Long?> {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) {
-            val name = cursor.getString(0) ?: "video"
+            val name = cursor.getString(0) ?: "fichier"
             val size = if (cursor.isNull(1)) null else cursor.getLong(1)
             return name to size
         }
     }
-    return (uri.lastPathSegment ?: "video") to null
+    return (uri.lastPathSegment ?: "fichier") to null
 }
