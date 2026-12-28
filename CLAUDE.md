@@ -16,17 +16,17 @@ uv run alembic upgrade head
 uv run babylanguage seed             # lemmas + frequencies for the 9 languages (~5 min); --languages fr,ja --top 30000
 uv run babylanguage dictionary --source data/kaikki-en.jsonl.gz   # translations (without --source: streamed from kaikki.org)
 uv run babylanguage relemmatize --languages es [--dry-run]        # after changing segmentation rules: fix existing data
-uv run fastapi dev src/babylanguage/main.py
+uv run fastapi dev src/babylanguage/main.py --port 8001
 
 uv run pytest                        # tests; a single one: uv run pytest tests/test_srs.py::test_next_due
 uv run ruff check src tests && uv run ruff format src tests
 uv run alembic revision --autogenerate -m "..."   # after changing models.py (review the generated file)
 
-docker compose up --build            # full stack, served through Kong on http://localhost:8000
+docker compose up --build            # full stack, served through Kong on http://localhost:8001
 docker compose exec app babylanguage seed && docker compose exec app babylanguage dictionary --source data/kaikki-en.jsonl.gz
 ```
 
-Production (VPS 15.235.198.251): the host's nginx terminates HTTPS (existing Let's Encrypt certificate) on 443 and forwards to Kong on `127.0.0.1:8000`. On the VPS, with a `.env` holding `POSTGRES_PASSWORD` and `BL_SECRET_KEY`:
+Production (`https://bl.creafriendly.fr`, VPS 15.235.198.251): the host's nginx terminates HTTPS (existing Let's Encrypt certificate) on 443 and forwards to Kong on `127.0.0.1:8001`. On the VPS, with a `.env` holding `POSTGRES_PASSWORD` and `BL_SECRET_KEY`:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
@@ -34,7 +34,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app babylan
 docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app babylanguage dictionary --source data/kaikki-en.jsonl.gz
 ```
 
-`docker-compose.prod.yml`: Kong bound to `127.0.0.1:8000` only and trusting `X-Forwarded-For` (rate limiting per real client IP), Postgres not published, secure cookies, `restart: unless-stopped`, required secrets. `docker/nginx/babylanguage.conf` is a reference nginx site (upload size 500m, 300 s timeouts, forwarded headers) — the user runs their own nginx.
+`docker-compose.prod.yml`: Kong bound to `127.0.0.1:8001` only and trusting `X-Forwarded-For` (rate limiting per real client IP), Postgres not published, secure cookies, `restart: unless-stopped`, required secrets. `docker/nginx/babylanguage.conf` is a reference nginx site (upload size 500m, 300 s timeouts, forwarded headers) — the user runs their own nginx.
 
 `data/` (not versioned, excluded from the Docker build context, mounted read-only in `app`) holds the kaikki dump: `curl -L -o data/kaikki-en.jsonl.gz https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz` (~530 MB). Import takes ≈ 3 min.
 
@@ -82,7 +82,7 @@ Configuration through environment variables prefixed with `BL_` (see `config.py`
 - `cli.py`: `seed` analyses the most frequent wordfreq forms (same segmenter as extraction) and sums their frequencies per lemma; with no target language, only general and source-language rules apply. `dictionary` imports Wiktionary (asyncpg COPY) then recomputes every translation.
 - `mobile/`: Kotlin + Jetpack Compose app (AGP 8.13, Kotlin 2.2, Compose BOM, Navigation Compose, OkHttp + kotlinx.serialization), same 5 tabs as the website, talks only to the JSON API with a Bearer token (`data/Api.kt`; token and active profile in app-private SharedPreferences, `data/Session.kt`). Screens in `ui/screens/`, extraction result in `ExtractionScreen.kt`. See `mobile/README.md` (SDK install, server URL, WSL2 networking, signing).
   - Commands (in `mobile/`, JDK 17 + `ANDROID_HOME`): `./gradlew assembleDebug`, `./gradlew assembleRelease` (APK in `app/build/outputs/apk/`), `./gradlew lint`.
-  - Server URL = `BuildConfig.API_URL`, fixed at build time: `https://15.235.198.251` by default, `api.url=` in `mobile/local.properties` to override. Release builds are HTTPS only; debug builds allow cleartext (local server).
+  - Server URL = `BuildConfig.API_URL`, fixed at build time: `https://bl.creafriendly.fr` by default, `api.url=` in `mobile/local.properties` to override. Release builds are HTTPS only; debug builds allow cleartext (local server).
   - Release signing: `mobile/keystore.properties` (git-ignored); without it the release APK is signed with the debug key.
 - `assets/logo/`: official logo (SVG + 1024 px PNG): `logo-{sans-fond,rond,carre,carre-arrondi}`, green on black, and `…-inverse`, black on green. The website serves copies from `static/img/` (`logo.svg` = sans-fond, `favicon.svg`/`.png` = rond): update them together.
 
@@ -101,7 +101,7 @@ Configuration through environment variables prefixed with `BL_` (see `config.py`
 ### Known pitfalls
 
 - YouTube blocks the VPS's IP address ("Sign in to confirm you're not a bot"), for subtitles and yt-dlp alike: `BL_YOUTUBE_PROXY` (residential HTTP proxy) sends both through a proxy.
-- Kong: routes use `preserve_host: true` and static URLs are relative (`url_for(...).path`); otherwise the app generates links to `http://app:8000`.
+- Kong: routes use `preserve_host: true` and static URLs are relative (`url_for(...).path`); otherwise the app generates links to `http://app:8001`.
 - `av` pinned `<19` in the `stt` extra: faster-whisper 1.2.1 calls `av.open(metadata_errors=…)`, removed in PyAV 19.
 - wordfreq writes Greek without final sigma (`τουσ`): `pipeline.from_wordfreq` / `wordfreq_key` do the conversion.
 - JS tabs (`[data-tab]`/`[data-panel]`): the `flex` class is only added to panels marked `data-flex` (the annotated text must stay in normal flow).

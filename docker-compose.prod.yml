@@ -3,7 +3,7 @@
 # Needs a .env next to this file with POSTGRES_PASSWORD and BL_SECRET_KEY.
 #
 # HTTPS is terminated by the host's nginx (Let's Encrypt certificate), which forwards to
-# Kong on 127.0.0.1:8000 in plain HTTP. See docker/nginx/babylanguage.conf.
+# Kong on 127.0.0.1:8001 in plain HTTP. See docker/nginx/babylanguage.conf.
 services:
   postgres:
     ports: !reset []  # database not exposed outside the Docker network
@@ -27,7 +27,7 @@ services:
       KONG_REAL_IP_HEADER: X-Forwarded-For
       KONG_REAL_IP_RECURSIVE: "on"
     ports: !override
-      - "127.0.0.1:8000:8000"  # reachable by the host's nginx only
+      - "127.0.0.1:8001:8001"  # reachable by the host's nginx only
     healthcheck:
       test: ["CMD", "kong", "health"]
       interval: 10s

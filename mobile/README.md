@@ -21,11 +21,11 @@ website. Built locally with Gradle, no cloud service.
 
 ## Server address
 
-`BuildConfig.API_URL`, fixed **at build time**: production `https://15.235.198.251` by default, overridable in
+`BuildConfig.API_URL`, fixed **at build time**: production `https://bl.creafriendly.fr` by default, overridable in
 `mobile/local.properties` (git-ignored):
 
 ```properties
-api.url=http://10.0.2.2:8000
+api.url=http://10.0.2.2:8001
 ```
 
 `10.0.2.2` is the host machine as seen from the Android emulator. Release builds only allow HTTPS; debug builds
@@ -33,8 +33,8 @@ also allow plain HTTP (`app/src/debug/res/xml/network_security_config.xml`).
 
 Using a local server running in WSL2 from a phone: the phone cannot reach WSL ports by default. Either enable
 mirrored networking (`[wsl2] networkingMode=mirrored` in `%UserProfile%\.wslconfig`, then `wsl --shutdown`) or
-forward the port from Windows (`netsh interface portproxy add v4tov4 listenport=8000 connectport=8000
-connectaddress=<WSL IP>`), and allow port 8000 in the Windows firewall. Use the Windows machine's LAN IP in the URL.
+forward the port from Windows (`netsh interface portproxy add v4tov4 listenport=8001 connectport=8001
+connectaddress=<WSL IP>`), and allow port 8001 in the Windows firewall. Use the Windows machine's LAN IP in the URL.
 
 ## Build
 

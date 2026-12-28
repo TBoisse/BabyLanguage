@@ -11,7 +11,7 @@ plugins {
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
-val apiUrl: String = localProperties.getProperty("api.url") ?: "https://15.235.198.251"
+val apiUrl: String = localProperties.getProperty("api.url") ?: "https://bl.creafriendly.fr"
 
 // Release signing key (git-ignored, see README). Without it the release APK uses the debug key.
 val keystoreProperties = Properties().apply {
