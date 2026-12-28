@@ -27,6 +27,16 @@ def ja_drop_auxiliary_fragments(word: Word, ctx: RuleContext) -> Word | None:
     return word
 
 
+# "Seems / like": IPADIC files them under nouns. A rule (and not only the segmentation), so
+# that `relemmatize` also removes them from existing data.
+_JA_AUXILIARY_NOUNS = frozenset({"よう", "みたい"})
+
+
+@rule(source="ja")
+def ja_drop_auxiliary_nouns(word: Word, ctx: RuleContext) -> Word | None:
+    return None if word.pos == "NOUN" and word.lemma in _JA_AUXILIARY_NOUNS else word
+
+
 # --- Spanish (source) --------------------------------------------------------------------
 
 # Short (apocopated) adjective forms before a noun, which spaCy keeps as lemmas and to which

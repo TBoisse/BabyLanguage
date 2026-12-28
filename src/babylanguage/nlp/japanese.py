@@ -9,7 +9,7 @@ token, prefixes are attached to the following word and text inside parentheses (
 """
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache, lru_cache
 
 import fugashi
@@ -39,6 +39,7 @@ class Token:
     gap: str  # text (whitespace) preceding the token in the source
     pos: str
     pos_detail_1: str
+    pos_detail_2: str
     conjugated_form: str
     basic_form: str
     reading: str
@@ -75,6 +76,7 @@ def tokenize(text: str) -> list[Token]:
                 gap=text[cursor:start],
                 pos=_field(f, 0),
                 pos_detail_1=_field(f, 1),
+                pos_detail_2=_field(f, 2),
                 conjugated_form=_field(f, 5),
                 basic_form=_field(f, 6),
                 reading=_field(f, 7),
@@ -82,12 +84,20 @@ def tokenize(text: str) -> list[Token]:
         )
         cursor = start + len(node.surface)
     if cursor < len(text):
-        tokens.append(Token("", text[cursor:], "記号", "空白", "*", "*", "*"))
+        tokens.append(Token("", text[cursor:], "記号", "空白", "*", "*", "*", "*"))
     return tokens
 
 
 def universal_pos(token: Token) -> str:
     if token.pos == "名詞":
+        if token.pos_detail_2 == "助動詞語幹":  # 壊した|よう|です, 降る|そう|だ
+            return "AUX"
+        # Kind of place after its name (ハバナ|港, 東京|駅): a word of its own, unlike the
+        # other suffixes (さん, 的, 歳…).
+        if token.pos_detail_1 == "接尾" and token.pos_detail_2 == "地域":
+            return "NOUN"
+        if token.surface == "港":  # alone, IPADIC only knows it as an organisation name
+            return "NOUN"
         return _NOUN_DETAILS.get(token.pos_detail_1, "NOUN")
     if token.pos == "動詞" and token.pos_detail_1 == "接尾":  # れる, られる, させる…
         return "AUX"
@@ -105,6 +115,10 @@ def _is_verb(token: Token) -> int:
 
 def _is_adjective(token: Token) -> int:
     return 2 if token.pos == "形容詞" else 0
+
+
+def _is_katakana(text: str) -> bool:
+    return all("ァ" <= c <= "ヺ" or c == "ー" for c in text)
 
 
 def _unit(text: str, head: Token | None, skip: bool) -> Unit:
@@ -131,11 +145,16 @@ def units(text: str) -> Iterator[Unit]:
                 yield Unit(token.gap, None, "SPACE")
         if not token.surface:
             continue
+        prefix = current
         current += token.surface
         if token.pos == "接頭詞":  # prefix: attached to the following word
             continue
         if is_verb == 0 and is_adjective == 0 and not paren_open and not paren_close:
             head = token  # start of a new unit
+            if prefix and _is_katakana(current):
+                # Loanword missing from IPADIC, cut after what looks like a prefix
+                # (ド|ローン, drone, is not a ローン, loan): one word.
+                head = replace(token, basic_form=current)
             skip = False
 
         paren_open = paren_open or (token.pos_detail_1 == "括弧開" and token.surface != "「")
