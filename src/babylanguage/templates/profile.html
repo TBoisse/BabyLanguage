@@ -17,7 +17,7 @@
       {% for p in profiles %}
       <li class="flex items-center gap-3 rounded-lg px-3 py-2 {{ 'bg-surface' if profile and p.id == profile.id }}">
         <form method="post" action="/profile/{{ p.id }}/select" class="flex-1">
-          <button class="w-full text-left">{{ LANGUAGES[p.source_lang].name }} <span class="text-neutral-500">→ {{ LANGUAGES[p.target_lang].name }}</span></button>
+          <button class="w-full cursor-pointer text-left">{{ LANGUAGES[p.source_lang].name }} <span class="text-neutral-500">→ {{ LANGUAGES[p.target_lang].name }}</span></button>
         </form>
         {% if profile and p.id == profile.id %}<span class="text-xs text-accent">actif</span>{% endif %}
       </li>
