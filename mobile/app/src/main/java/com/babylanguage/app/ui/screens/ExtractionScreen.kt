@@ -1,4 +1,4 @@
-// Extraction result: word list (same rows as the vocabulary) and the coloured annotated text.
+// Extraction result: word list (same blocks as the vocabulary) and the coloured annotated text.
 
 package com.babylanguage.app.ui.screens
 
@@ -9,6 +9,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,12 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
@@ -55,9 +54,11 @@ import com.babylanguage.app.ui.components.Chip
 import com.babylanguage.app.ui.components.Empty
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Loading
+import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.WordMenu
-import com.babylanguage.app.ui.components.WordRow
 import com.babylanguage.app.ui.components.rememberWordMenu
+import com.babylanguage.app.ui.components.wordBlocks
+import com.babylanguage.app.ui.components.wordColumns
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
@@ -114,61 +115,74 @@ fun ExtractionScreen(session: Session, nav: NavHostController, id: Int) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("←", color = Palette.muted, fontSize = 20.sp, modifier = Modifier.clickable { nav.popBackStack() }.padding(4.dp))
-            BasicTextField(
-                value = title.orEmpty(),
-                onValueChange = { title = it.take(255) },
-                singleLine = true,
-                textStyle = TextStyle(color = Palette.text, fontSize = 13.sp),
-                cursorBrush = SolidColor(Palette.accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                modifier = Modifier.weight(1f).onFocusChanged { if (!it.isFocused) saveTitle() },
-                decorationBox = { inner ->
-                    if (title.isNullOrEmpty()) Text(data?.title.orEmpty(), color = Palette.muted, fontSize = 13.sp, maxLines = 1)
-                    inner()
-                },
-            )
-            data?.takeIf { it.status == "done" }?.let { Text("${it.wordCount} mots", color = Palette.muted) }
-        }
-        ErrorText(error ?: menu.error)
-
-        val detail = data
-        when {
-            detail == null -> if (error == null) Loading()
-            detail.status == "failed" -> Card { Text(detail.error.orEmpty(), color = Palette.red) }
-            detail.status != "done" -> Column(
-                Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-            ) {
-                CircularProgressIndicator(color = Palette.accent)
-                Text("Extraction en cours…", color = Palette.muted)
+    val detail = data
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = wordColumns(maxWidth)
+        val rows = remember(detail?.words, columns) { detail?.words.orEmpty().chunked(columns) }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Logo()
+                Row(
+                    Modifier.padding(bottom = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("←", color = Palette.faint, modifier = Modifier.clickable(onClickLabel = "Retour") { nav.popBackStack() }.padding(vertical = 8.dp, horizontal = 4.dp))
+                    BasicTextField(
+                        value = title.orEmpty(),
+                        onValueChange = { title = it.take(255) },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Palette.text, fontSize = 14.sp),
+                        cursorBrush = SolidColor(Palette.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                        modifier = Modifier.weight(1f).onFocusChanged { if (!it.isFocused) saveTitle() },
+                        decorationBox = { inner ->
+                            if (title.isNullOrEmpty()) {
+                                Text(detail?.title.orEmpty(), color = Palette.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            inner()
+                        },
+                    )
+                    detail?.takeIf { it.status == "done" }?.let { Text("${it.wordCount} mots", color = Palette.faint, fontSize = 14.sp) }
+                }
+                ErrorText(error ?: menu.error)
             }
-            else -> {
-                val hasText = detail.segments != null
-                if (hasText) {
-                    Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Chip("Mots", view == "words") { view = "words" }
-                        Chip("Texte", view == "text") { view = "text" }
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "Copier le texte",
-                            color = Palette.muted,
-                            modifier = Modifier.clickable { copyText(context, detail) }.padding(horizontal = 4.dp, vertical = 8.dp),
-                        )
+            when {
+                detail == null -> if (error == null) item { Loading(Modifier.padding(vertical = 64.dp)) }
+                detail.status == "failed" -> item { Card { Text(detail.error.orEmpty(), color = Palette.red) } }
+                detail.status != "done" -> item {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 64.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CircularProgressIndicator(color = Palette.accent)
+                        Text("Extraction en cours…", color = Palette.muted, fontSize = 14.sp)
                     }
                 }
-                if (view == "words" || !hasText) {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-                        items(detail.words, key = { it.lemmaId }) { word -> WordRow(word) { menu.open(it) } }
-                        if (detail.words.isEmpty()) item { Empty("Aucun mot retenu dans cette source.") }
+                else -> {
+                    val hasText = detail.segments != null
+                    if (hasText) {
+                        item {
+                            Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Chip("Mots", view == "words") { view = "words" }
+                                Chip("Texte", view == "text") { view = "text" }
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    "Copier le texte",
+                                    color = Palette.muted,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.clickable { copyText(context, detail) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
                     }
-                } else {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                        AnnotatedText(detail) { menu.open(it, withInfo = true) }
+                    if (view == "words" || !hasText) {
+                        wordBlocks(rows, columns) { menu.open(it) }
+                        if (rows.isEmpty()) item { Empty("Aucun mot retenu dans cette source.") }
+                    } else {
+                        item { AnnotatedText(detail) { menu.open(it, withInfo = true) } }
                     }
                 }
             }

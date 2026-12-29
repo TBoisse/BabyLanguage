@@ -96,6 +96,10 @@ data class Extraction(
     val inProgress: Boolean get() = status == "pending" || status == "processing"
 }
 
+/** Page of the library, latest extractions first. */
+@Serializable
+data class Library(val items: List<Extraction>, val page: Int, val pages: Int)
+
 @Serializable
 data class ExtractionDetail(
     val id: Int,
@@ -172,9 +176,9 @@ data class Exercise(
     @SerialName("extraction_id") val extractionId: Int? = null,
     val title: String? = null,
     val sentence: String? = null,
-    /** Writing: text around the blanks (one more than there are blanks). */
-    val parts: List<String> = emptyList(),
-    val hints: List<String?> = emptyList(),
+    /** Writing: places of the sentence, null = to fill with one of `words`, otherwise a given word. */
+    val places: List<String?> = emptyList(),
+    val words: List<String> = emptyList(),
 )
 
 @Serializable
@@ -182,7 +186,8 @@ data class Correction(
     val correct: Boolean,
     @SerialName("attempts_left") val attemptsLeft: Int, // 0: over, `pieces` gives the solution
     val pieces: List<JsonArray> = emptyList(),
-    val blanks: List<Boolean> = emptyList(),
+    /** Writing: whether each word of the answer is at its place. */
+    val placed: List<Boolean> = emptyList(),
     val transcript: String? = null,
 ) {
     /** Expected text in pieces: found in the answer or not, null for punctuation. */

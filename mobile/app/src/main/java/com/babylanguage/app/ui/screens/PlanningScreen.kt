@@ -34,6 +34,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,8 +50,9 @@ import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.Card
 import com.babylanguage.app.ui.components.ErrorText
-import com.babylanguage.app.ui.components.Loading
+import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.NoProfile
+import com.babylanguage.app.ui.components.PageLoading
 import com.babylanguage.app.ui.components.Shape8
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -77,7 +79,7 @@ fun PlanningScreen(session: Session, nav: NavHostController) {
     }
     LaunchedEffect(profile.id) { load() }
 
-    val planning = data ?: return if (error != null) ErrorText(error) else Loading()
+    val planning = data ?: return PageLoading(error)
     val remaining = planning.training.sumOf { it.left }
 
     PullToRefreshBox(
@@ -92,38 +94,40 @@ fun PlanningScreen(session: Session, nav: NavHostController) {
         modifier = Modifier.fillMaxSize(),
     ) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Logo()
             val account = session.account
             Card {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Box(Modifier.size(44.dp).background(Palette.accent.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
                         Text(account?.displayName?.take(1)?.uppercase().orEmpty(), color = Palette.accent, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(account?.displayName.orEmpty(), color = Palette.text)
+                        Text(account?.displayName.orEmpty(), color = Palette.text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val s = planning.summary
                         Text(
                             "${s.profiles} profil${if (s.profiles > 1) "s" else ""} · ${s.known} appris · ${s.encountered} rencontrés",
                             color = Palette.muted,
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                         )
                     }
                 }
             }
 
             Card {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             buildAnnotatedString {
                                 append(session.languageName(profile.sourceLang))
-                                withStyle(SpanStyle(color = Palette.muted)) { append(" → ${session.languageName(profile.targetLang)}") }
+                                withStyle(SpanStyle(color = Palette.faint)) { append(" → ${session.languageName(profile.targetLang)}") }
                             },
                             color = Palette.text,
+                            fontWeight = FontWeight.Medium,
                         )
-                        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Dot(Palette.strongRed, planning.counts[Status.SEEN] ?: 0)
                             Dot(Palette.orange, planning.counts[Status.TO_LEARN] ?: 0)
                             Dot(Palette.yellow, planning.counts[Status.LEARNING] ?: 0)
@@ -133,13 +137,13 @@ fun PlanningScreen(session: Session, nav: NavHostController) {
                     if (remaining > 0) {
                         Button("$remaining à faire", { nav.openTab(Tab.Learn) })
                     } else if (planning.training.any { it.total > 0 }) {
-                        Text("Terminé ✓", color = Palette.accent)
+                        Text("Terminé ✓", color = Palette.accent, fontSize = 14.sp)
                     }
                 }
             }
 
             Agenda(planning)
-            Text("Nombre de mots en cours à réviser par jour.", color = Palette.muted, fontSize = 12.sp)
+            Text("Nombre de mots en cours à réviser par jour.", color = Palette.faint, fontSize = 12.sp)
             ErrorText(error)
         }
     }
@@ -153,7 +157,7 @@ private fun Dot(color: Color, value: Int) {
             append("$value")
         },
         color = Palette.muted,
-        fontSize = 13.sp,
+        fontSize = 14.sp,
     )
 }
 
@@ -166,7 +170,7 @@ private fun Agenda(planning: Planning) {
     val cells: List<Pair<Int, LocalDate>?> =
         List(offset) { null } + planning.agenda.mapIndexed { i, day -> i to LocalDate.parse(day.day) }
 
-    Column(Modifier.padding(top = 8.dp)) {
+    Column(Modifier.padding(top = 12.dp)) {
         Row {
             WEEKDAYS.forEach {
                 Text(it, color = Palette.faint, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(bottom = 6.dp))
@@ -189,7 +193,7 @@ private fun Agenda(planning: Planning) {
                             verticalArrangement = Arrangement.Center,
                         ) {
                             val month = if (date.dayOfMonth == 1 || today) " ${MONTHS[date.monthValue - 1]}" else ""
-                            Text("${date.dayOfMonth}$month", color = if (today) Palette.accent else Palette.faint, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
+                            Text("${date.dayOfMonth}$month", color = if (today) Palette.accent else Palette.faint, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1)
                             if (due > 0) {
                                 Spacer(Modifier.size(2.dp))
                                 Text("$due", color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 16.sp)

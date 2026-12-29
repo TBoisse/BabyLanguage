@@ -1,7 +1,7 @@
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
 
 from babylanguage.api.schemas import (
@@ -10,6 +10,7 @@ from babylanguage.api.schemas import (
     ExtractionsDeleteIn,
     ExtractionsDeleteOut,
     ExtractionTitleIn,
+    LibraryOut,
     TextExtractionIn,
     YoutubeExtractionIn,
 )
@@ -23,6 +24,7 @@ from babylanguage.services.extraction import (
     ExtractionInProgram,
     ExtractionInProgress,
     delete_extractions,
+    library_page,
     run_extraction,
 )
 
@@ -272,6 +274,20 @@ async def list_extractions(profile_id: int, db: SessionDep, account: CurrentAcco
         .limit(50)
     )
     return (await db.scalars(stmt)).all()
+
+
+@router.get("/profiles/{profile_id}/library", response_model=LibraryOut)
+async def get_library(
+    profile_id: int,
+    db: SessionDep,
+    account: CurrentAccount,
+    source: SourceType | None = None,
+    q: Annotated[str, Query(max_length=255)] = "",
+    page: int = 1,
+):
+    """Same pages, filter and search as the library of the website."""
+    profile = await get_owned_profile(db, account, profile_id)
+    return await library_page(db, profile, source, q, page)
 
 
 async def get_owned_extraction(

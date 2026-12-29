@@ -137,6 +137,14 @@ class ExtractionDetailOut(ExtractionOut):
     segments: list[tuple[str, int | None]] | None = None
 
 
+class LibraryOut(ORM):
+    """Page of the extractions of a profile."""
+
+    items: list[ExtractionOut]  # latest first
+    page: int  # from 1; the closest one when the page asked for does not exist
+    pages: int
+
+
 class CoverageOut(ORM):
     """States of the most frequent words (counts; `total` <= 1000)."""
 

@@ -5,14 +5,16 @@ package com.babylanguage.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -28,10 +30,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,38 +48,37 @@ import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.Card
-import com.babylanguage.app.ui.components.Chip
+import com.babylanguage.app.ui.components.Check
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Input
 import com.babylanguage.app.ui.components.Label
+import com.babylanguage.app.ui.components.Logo
+import com.babylanguage.app.ui.components.Select
 import com.babylanguage.app.ui.components.Shape8
-import com.babylanguage.app.ui.components.Toggle
+import com.babylanguage.app.ui.components.rememberConfirm
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(session: Session) {
     val scope = rememberCoroutineScope()
     val profile = session.profile
-    var source by rememberSaveable { mutableStateOf<String?>(null) }
+    var source by rememberSaveable { mutableStateOf("fr") }
     var target by rememberSaveable { mutableStateOf("fr") }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun create() {
-        val from = source ?: return
         error = null
         scope.launch {
             try {
                 val body = buildJsonObject {
-                    put("source_lang", from)
+                    put("source_lang", source)
                     put("target_lang", target)
                 }
                 val created = Api.send<Profile>("/profiles", body = body)
                 session.refresh()
                 session.selectProfile(created.id)
-                source = null
             } catch (e: Exception) {
                 error = e.userMessage
             }
@@ -82,16 +86,21 @@ fun ProfileScreen(session: Session) {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
+        Logo()
         Card {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(session.account?.displayName.orEmpty(), color = Palette.text)
-                    Text(session.account?.email.orEmpty(), color = Palette.muted, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                val name = session.account?.displayName.orEmpty()
+                Box(Modifier.size(44.dp).background(Palette.accent.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
+                    Text(name.take(1).uppercase(), color = Palette.accent, fontWeight = FontWeight.SemiBold)
                 }
-                Text("Déconnexion", color = Palette.muted, modifier = Modifier.clickable { session.signOut() })
+                Column(Modifier.weight(1f)) {
+                    Text(name, color = Palette.text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(session.account?.email.orEmpty(), color = Palette.faint, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("Déconnexion", color = Palette.muted, fontSize = 14.sp, modifier = Modifier.clickable { session.signOut() })
             }
         }
 
@@ -105,7 +114,7 @@ fun ProfileScreen(session: Session) {
                             .clip(Shape8)
                             .background(if (active) Palette.surface else Color.Transparent)
                             .clickable { session.selectProfile(p.id) }
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(pairLabel(session, p), color = Palette.text, modifier = Modifier.weight(1f))
@@ -118,21 +127,18 @@ fun ProfileScreen(session: Session) {
         if (profile != null) key("settings:${profile.id}") { DailySettings(session, profile) }
 
         Card {
-            Label("J'apprends")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                session.languages.keys.forEach { code ->
-                    Chip(session.languageName(code), source == code) { source = code }
-                }
+            val codes = session.languages.keys.toList()
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Label("J'apprends")
+                Select(codes, source, session::languageName) { source = it }
             }
-            Label("Traduit en")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                session.languages.keys.filter { it != source }.forEach { code ->
-                    Chip(session.languageName(code), target == code) { target = code }
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Label("Traduit en")
+                Select(codes, target, session::languageName) { target = it }
             }
-            Button("Ajouter", { create() }, Modifier.fillMaxWidth(), enabled = source != null && source != target)
+            Button("Ajouter", { create() }, Modifier.fillMaxWidth())
+            if (error != null) Text(error.orEmpty(), color = Palette.red, fontSize = 14.sp)
         }
-        ErrorText(error)
 
         if (profile != null) key("delete:${profile.id}") { DeleteProfile(session, profile) }
     }
@@ -140,7 +146,7 @@ fun ProfileScreen(session: Session) {
 
 private fun pairLabel(session: Session, p: Profile) = buildAnnotatedString {
     append(session.languageName(p.sourceLang))
-    withStyle(SpanStyle(color = Palette.muted)) { append(" → ${session.languageName(p.targetLang)}") }
+    withStyle(SpanStyle(color = Palette.faint)) { append(" → ${session.languageName(p.targetLang)}") }
 }
 
 /** Daily n/m settings; keyed by profile so the form resets when switching profile. */
@@ -167,8 +173,16 @@ private fun DailySettings(session: Session, profile: Profile) {
         Column {
             Label("Entraînement")
             Part.entries.forEach { part ->
-                Toggle(part.label, part.key in parts, Modifier.fillMaxWidth(), spread = true) { on ->
-                    parts = if (on) parts + part.key else parts - part.key
+                val checked = part.key in parts
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .toggleable(checked, role = Role.Checkbox) { on -> parts = if (on) parts + part.key else parts - part.key }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(part.label, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Check(checked)
                 }
             }
         }
@@ -201,7 +215,7 @@ private fun DailySettings(session: Session, profile: Profile) {
 @Composable
 private fun DeleteProfile(session: Session, profile: Profile) {
     val scope = rememberCoroutineScope()
-    var confirm by remember { mutableStateOf(false) }
+    var confirm by rememberConfirm()
     var error by remember { mutableStateOf<String?>(null) }
     val label = "${session.languageName(profile.sourceLang)} → ${session.languageName(profile.targetLang)}"
 
@@ -209,6 +223,7 @@ private fun DeleteProfile(session: Session, profile: Profile) {
         Text(
             if (confirm) "Confirmer : supprimer $label et sa progression" else "Supprimer ce profil",
             color = if (confirm) Palette.red else Palette.faint,
+            fontSize = 14.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.clickable {
                 if (!confirm) {

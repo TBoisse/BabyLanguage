@@ -1,36 +1,39 @@
-// Extraction: from a text, a YouTube link, a video or images of the phone, plus history.
+// Extraction: library of the previous ones, then a text, a YouTube link, a video or images of the phone.
 
 package com.babylanguage.app.ui.screens
 
 import android.content.ActivityNotFoundException
-import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,10 +43,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
@@ -52,19 +65,26 @@ import com.babylanguage.app.data.Api
 import com.babylanguage.app.data.ApiException
 import com.babylanguage.app.data.Extraction
 import com.babylanguage.app.data.Images
+import com.babylanguage.app.data.Library
 import com.babylanguage.app.data.Session
+import com.babylanguage.app.data.fileInfo
 import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.openExtraction
 import com.babylanguage.app.openTab
 import com.babylanguage.app.ui.Palette
+import com.babylanguage.app.ui.components.AppIcon
 import com.babylanguage.app.ui.components.Button
+import com.babylanguage.app.ui.components.Check
 import com.babylanguage.app.ui.components.Chip
-import com.babylanguage.app.ui.components.Empty
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.ImageList
 import com.babylanguage.app.ui.components.Input
+import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.NoProfile
+import com.babylanguage.app.ui.components.PageTitle
 import com.babylanguage.app.ui.components.Shape8
+import com.babylanguage.app.ui.components.rememberConfirm
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -77,8 +97,8 @@ import java.net.URLEncoder
 
 private val SOURCE_LABELS = mapOf("text" to "Texte", "youtube" to "YouTube", "video" to "Vidéo", "images" to "Images")
 private const val MAX_IMAGES = 50 // same limit as the server
+private const val SEARCH_DELAY = 350L
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExtractScreen(session: Session, nav: NavHostController) {
     val profile = session.profile ?: return NoProfile { nav.openTab(Tab.Profile) }
@@ -89,19 +109,10 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
     var url by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
     var images by rememberSaveable { mutableStateOf(emptyList<Uri>()) } // in reading order
+    var video by rememberSaveable { mutableStateOf<Uri?>(null) }
     var photo by rememberSaveable { mutableStateOf<Uri?>(null) } // being taken by the camera app
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var history by remember { mutableStateOf<List<Extraction>>(emptyList()) }
-    // Multiple selection of the history (null = not selecting); deletion in two steps.
-    var selected by remember { mutableStateOf<Set<Int>?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
-
-    fun loadHistory() = scope.launch {
-        runCatching { history = Api.get<List<Extraction>>("/profiles/${profile.id}/extractions") }
-    }
-    LaunchedEffect(profile.id) { loadHistory() }
-
     fun customTitle() = title.trim().takeIf { it.isNotEmpty() }
 
     fun launchExtraction(label: String, action: suspend () -> Extraction) {
@@ -135,7 +146,7 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
     }
 
     fun extractVideo(uri: Uri) = launchExtraction("Envoi…") {
-        val (name, size) = fileInfo(context, uri)
+        val (name, size) = fileInfo(context.contentResolver, uri)
         val newTitle = customTitle()
         // Already processed (same name, same size): open the result without uploading again.
         if (size != null) {
@@ -159,7 +170,7 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
         Api.json.decodeFromString<Extraction>(Api.call("/profiles/${profile.id}/extractions/video", "POST", multipart = form))
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::extractVideo) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) video = uri }
 
     fun addImages(added: List<Uri>) {
         val all = (images + added).distinct()
@@ -169,7 +180,7 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
 
     fun extractImages() = launchExtraction("Envoi…") {
         val files = images.map { uri ->
-            val (name, size) = fileInfo(context, uri)
+            val (name, size) = fileInfo(context.contentResolver, uri)
             "files" to Images.filePart(context.contentResolver, uri, name, size)
         }
         val form = Api.multipart(*listOfNotNull(customTitle()?.let { "title" to it }).toTypedArray(), *files.toTypedArray())
@@ -194,9 +205,125 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
         }
     }
 
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        val language = session.languageName(profile.sourceLang).lowercase()
+        Logo()
+        Header(language)
+        Library(profile.id, onOpen = { nav.openExtraction(it) })
+        Column(Modifier.padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SourceTabs(mode) { mode = it }
+            Input(title, { title = it.take(255) }, "Titre (facultatif)")
+            val submit = Modifier.align(Alignment.End)
+            when (mode) {
+                "text" -> {
+                    Input(text, { text = it }, "Coller un texte en $language", singleLine = false, minLines = 10, maxLines = 10)
+                    Button(busy ?: "Extraire", { extractText() }, submit, enabled = busy == null && text.isNotBlank())
+                }
+                "youtube" -> {
+                    Input(url, { url = it }, "https://www.youtube.com/watch?v=…", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    Text("Sous-titres utilisés si disponibles, sinon transcription automatique.", color = Palette.faint, fontSize = 12.sp)
+                    Button(busy ?: "Extraire", { extractYoutube() }, submit, enabled = busy == null && url.isNotBlank())
+                }
+                "video" -> {
+                    Button("Choisir une vidéo", { picker.launch(arrayOf("video/*", "audio/*")) }, Modifier.fillMaxWidth(), ghost = true, enabled = busy == null)
+                    video?.let { uri ->
+                        val name = remember(uri) { runCatching { fileInfo(context.contentResolver, uri).first }.getOrDefault("") }
+                        Text(name, color = Palette.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Button(busy ?: "Extraire", { video?.let(::extractVideo) }, submit, enabled = busy == null && video != null)
+                }
+                "images" -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            "Choisir des images",
+                            { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            Modifier.weight(1f),
+                            ghost = true,
+                            enabled = busy == null,
+                        )
+                        Button("Prendre une photo", { takePhoto() }, Modifier.weight(1f), ghost = true, enabled = busy == null)
+                    }
+                    ImageList(images, enabled = busy == null) { images = it }
+                    Button(busy ?: "Extraire", { extractImages() }, submit, enabled = busy == null && images.isNotEmpty())
+                }
+            }
+            ErrorText(error)
+        }
+    }
+}
+
+@Composable
+private fun Header(language: String) {
+    val steps = listOf(
+        "Donnez une source" to "Texte, lien YouTube, vidéo ou images, en $language.",
+        "Les mots sont relevés" to "Noms, verbes, adjectifs et adverbes, à leur forme de base.",
+        "Retrouvez-les" to "Traduits et comptés dans votre vocabulaire.",
+    )
+    PageTitle("Du texte au vocabulaire")
+    Column(Modifier.padding(top = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        steps.forEachIndexed { i, (name, text) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("${i + 1}", color = Palette.accent, fontSize = 40.sp, lineHeight = 40.sp, letterSpacing = (-2).sp, fontWeight = FontWeight.ExtraBold)
+                Column {
+                    Text(name, color = Palette.text, fontWeight = FontWeight.SemiBold)
+                    Text(text, color = Palette.muted, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+}
+
+/** Tabs underlined, on a line as wide as the page. */
+@Composable
+private fun SourceTabs(selected: String, onSelect: (String) -> Unit) {
+    fun Modifier.underline(color: Color, height: Dp) = drawBehind {
+        drawRect(color, Offset(0f, size.height - height.toPx()), Size(size.width, height.toPx()))
+    }
+    Row(Modifier.fillMaxWidth().underline(Palette.line, 1.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        SOURCE_LABELS.forEach { (value, label) ->
+            val active = value == selected
+            Box(
+                Modifier
+                    .height(44.dp)
+                    .selectable(active, role = Role.Tab) { onSelect(value) }
+                    .underline(if (active) Palette.accent else Color.Transparent, 2.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(label, color = if (active) Palette.accent else Palette.muted, fontSize = 14.sp) }
+        }
+    }
+}
+
+/** Previous extractions: search, filter by source, pages, multiple selection then deletion. */
+@Composable
+private fun Library(profileId: Int, onOpen: (Int) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var query by rememberSaveable { mutableStateOf("") }
+    var source by rememberSaveable { mutableStateOf("") }
+    var page by rememberSaveable { mutableIntStateOf(1) }
+    var typing by remember { mutableStateOf(false) } // the search waits for a pause
+    var library by remember(profileId) { mutableStateOf<Library?>(null) }
+    var selected by remember { mutableStateOf<Set<Int>?>(null) } // null = not selecting
+    var confirmDelete by rememberConfirm()
+    var error by remember { mutableStateOf<String?>(null) }
+
     fun stopSelecting() {
         selected = null
         confirmDelete = false
+    }
+
+    suspend fun load() {
+        val params = "page=$page&q=${URLEncoder.encode(query.trim(), "UTF-8")}" + if (source.isEmpty()) "" else "&source=$source"
+        try {
+            library = Api.get<Library>("/profiles/$profileId/library?$params")
+            error = null
+            stopSelecting() // the selection is about the page displayed
+        } catch (e: ApiException) {
+            error = e.userMessage
+        }
+    }
+    LaunchedEffect(profileId, source, query, page, typing) {
+        if (typing) delay(SEARCH_DELAY)
+        load()
     }
 
     fun toggle(e: Extraction) {
@@ -214,128 +341,129 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
         }
         scope.launch {
             try {
-                Api.call("/profiles/${profile.id}/extractions/delete", "POST", buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } } })
-                stopSelecting()
-                loadHistory()
-            } catch (e: Exception) {
+                Api.call("/profiles/$profileId/extractions/delete", "POST", buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } } })
+                load()
+            } catch (e: ApiException) {
                 error = e.userMessage
             }
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SOURCE_LABELS.forEach { (value, label) -> Chip(label, mode == value) { mode = value } }
-                }
-                Input(title, { title = it.take(255) }, "Titre (facultatif)")
-                when (mode) {
-                    "text" -> {
-                        val language = session.languages[profile.sourceLang]?.name?.lowercase().orEmpty()
-                        Input(text, { text = it }, "Coller un texte en $language", singleLine = false, minLines = 7, maxLines = 10)
-                        Button(busy ?: "Extraire", { extractText() }, Modifier.fillMaxWidth(), enabled = busy == null && text.isNotBlank())
-                    }
-                    "youtube" -> {
-                        Input(url, { url = it }, "https://www.youtube.com/watch?v=…", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                        Text("Sous-titres utilisés si disponibles, sinon transcription automatique.", color = Palette.muted, fontSize = 12.sp)
-                        Button(busy ?: "Extraire", { extractYoutube() }, Modifier.fillMaxWidth(), enabled = busy == null && url.isNotBlank())
-                    }
-                    "images" -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                "Choisir",
-                                { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                Modifier.weight(1f),
-                                ghost = true,
-                                enabled = busy == null,
-                            )
-                            Button("Photographier", { takePhoto() }, Modifier.weight(1f), ghost = true, enabled = busy == null)
-                        }
-                        ImageList(images, enabled = busy == null) { images = it }
-                        Button(busy ?: "Extraire", { extractImages() }, Modifier.fillMaxWidth(), enabled = busy == null && images.isNotEmpty())
-                    }
-                    else -> Button(
-                        busy ?: "Choisir une vidéo",
-                        { picker.launch(arrayOf("video/*", "audio/*")) },
-                        Modifier.fillMaxWidth(),
-                        enabled = busy == null,
-                    )
-                }
-                ErrorText(error)
-                if (history.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.End)) {
-                        val selection = selected
-                        if (selection != null) {
-                            Text("Annuler", color = Palette.muted, modifier = Modifier.clickable { stopSelecting() })
-                            Text(
-                                when {
-                                    confirmDelete -> "Confirmer la suppression"
-                                    selection.isNotEmpty() -> "Supprimer (${selection.size})"
-                                    else -> "Supprimer"
-                                },
-                                color = when {
-                                    confirmDelete -> Palette.red
-                                    selection.isNotEmpty() -> Palette.text
-                                    else -> Palette.faint
-                                },
-                                modifier = Modifier.clickable(enabled = selection.isNotEmpty()) { deleteSelected() },
-                            )
-                        } else {
-                            Text("Sélectionner", color = Palette.muted, modifier = Modifier.clickable { selected = emptySet() })
+    Column {
+        val current = library ?: return@Column ErrorText(error)
+        val filtered = query.isNotBlank() || source.isNotEmpty()
+        // Kept while something is typed, even if it is erased.
+        if (current.items.isNotEmpty() || filtered || typing) {
+            Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Input(
+                    query,
+                    {
+                        query = it.take(255)
+                        page = 1
+                        typing = true
+                    },
+                    "Titre ou passage",
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    leadingIcon = AppIcon.Search,
+                    onDone = { typing = false },
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    (listOf("" to "Tous") + SOURCE_LABELS.toList()).forEach { (value, label) ->
+                        Chip(label, source == value) {
+                            source = value
+                            page = 1
+                            typing = false
                         }
                     }
                 }
             }
         }
-        items(history, key = { it.id }) { item ->
-            val selection = selected
-            val isSelected = selection?.contains(item.id) == true
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(Shape8)
-                    .background(if (isSelected) Palette.surface else Color.Transparent)
-                    .combinedClickable(
-                        onClick = { if (selection != null) toggle(item) else nav.openExtraction(item.id) },
-                        onLongClick = {
-                            if (selection != null) toggle(item) else if (!item.inProgress) selected = setOf(item.id)
-                        },
-                    )
-                    .padding(horizontal = 4.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (selection != null) {
-                    Box(
-                        Modifier
-                            .size(18.dp)
-                            .alpha(if (item.inProgress) 0.3f else 1f)
-                            .background(if (isSelected) Palette.accent else Color.Transparent, RoundedCornerShape(4.dp))
-                            .border(2.dp, if (isSelected) Palette.accent else Palette.faint, RoundedCornerShape(4.dp)),
-                    )
+        if (current.items.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (current.pages > 1) {
+                    Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
+                        fun turn(target: Int) {
+                            typing = false
+                            page = target
+                        }
+                        PageArrow("←", "Page précédente", current.page > 1) { turn(current.page - 1) }
+                        Text("${current.page} / ${current.pages}", color = Palette.muted, fontSize = 14.sp)
+                        PageArrow("→", "Page suivante", current.page < current.pages) { turn(current.page + 1) }
+                    }
                 }
-                Text(SOURCE_LABELS[item.sourceType].orEmpty().uppercase(), color = Palette.faint, fontSize = 11.sp, modifier = Modifier.width(60.dp))
-                Text(item.title, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                when (item.status) {
-                    "done" -> Text("${item.wordCount}", color = Palette.muted)
-                    "failed" -> Text("Échec", color = Palette.red, fontSize = 12.sp)
-                    else -> Text("En cours", color = Palette.yellow, fontSize = 12.sp)
-                }
+                Spacer(Modifier.weight(1f))
+                SelectionActions(selected, confirmDelete, onStart = { selected = emptySet() }, onCancel = ::stopSelecting, onDelete = ::deleteSelected)
             }
         }
-        if (history.isEmpty()) item { Empty("Aucune extraction.") }
+        ErrorText(error)
+        HorizontalDivider(color = Palette.line)
+        current.items.forEach { item ->
+            LibraryRow(item, selected, onToggle = { toggle(item) }, onOpen = { onOpen(item.id) })
+            HorizontalDivider(color = Palette.line)
+        }
+        if (current.items.isEmpty()) {
+            Text(
+                if (filtered) "Aucune extraction trouvée." else "Aucune extraction.",
+                color = Palette.faint,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            )
+        }
     }
 }
 
-/** Display name and size of a picked document (size null when the provider does not know it). */
-private fun fileInfo(context: Context, uri: Uri): Pair<String, Long?> {
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val name = cursor.getString(0) ?: "fichier"
-            val size = if (cursor.isNull(1)) null else cursor.getLong(1)
-            return name to size
+@Composable
+private fun PageArrow(symbol: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(44.dp)
+            .alpha(if (enabled) 1f else 0.3f)
+            .clip(Shape8)
+            .clickable(enabled, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Text(symbol, color = Palette.muted) }
+}
+
+@Composable
+private fun SelectionActions(selected: Set<Int>?, confirm: Boolean, onStart: () -> Unit, onCancel: () -> Unit, onDelete: () -> Unit) {
+    @Composable
+    fun Action(label: String, color: Color = Palette.muted, enabled: Boolean = true, onClick: () -> Unit) {
+        Text(label, color = color, fontSize = 14.sp, modifier = Modifier.clickable(enabled, onClick = onClick).padding(vertical = 12.dp))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (selected == null) {
+            Action("Sélectionner", onClick = onStart)
+        } else {
+            Action("Annuler", onClick = onCancel)
+            when {
+                confirm -> Action("Confirmer la suppression", Palette.red, onClick = onDelete)
+                selected.isEmpty() -> Action("Supprimer", Palette.slot, enabled = false, onClick = onDelete)
+                else -> Action("Supprimer (${selected.size})", Palette.text, onClick = onDelete)
+            }
         }
     }
-    return (uri.lastPathSegment ?: "fichier") to null
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LibraryRow(item: Extraction, selected: Set<Int>?, onToggle: () -> Unit, onOpen: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(onLongClick = onToggle, onClick = if (selected != null) onToggle else onOpen)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (selected != null) Check(item.id in selected, enabled = !item.inProgress)
+        Text(SOURCE_LABELS[item.sourceType].orEmpty(), color = Palette.faint, fontSize = 14.sp, modifier = Modifier.width(72.dp))
+        Text(item.title, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        when (item.status) {
+            "done" -> Text("${item.wordCount} mot${if (item.wordCount > 1) "s" else ""}", color = Palette.muted, fontSize = 14.sp)
+            "failed" -> Text("Échec", color = Palette.red, fontSize = 14.sp)
+            else -> Text("En cours", color = Palette.yellow, fontSize = 14.sp)
+        }
+    }
 }

@@ -1,7 +1,9 @@
-// Vocabulary part of the training: one card at a time, tap to reveal, then Encore / Difficile / Correct.
+// Vocabulary part of the training: one card at a time, tap to reveal, then Encore / Difficile /
+// Correct / Facile.
 
 package com.babylanguage.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,16 +37,16 @@ import com.babylanguage.app.data.Api
 import com.babylanguage.app.data.Status
 import com.babylanguage.app.data.Study
 import com.babylanguage.app.data.userMessage
-import com.babylanguage.app.data.Part
 import com.babylanguage.app.data.Session
 import com.babylanguage.app.openNextPart
 import com.babylanguage.app.openTab
 import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.ErrorText
-import com.babylanguage.app.ui.components.Loading
+import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.NoProfile
-import com.babylanguage.app.ui.components.PartHeader
+import com.babylanguage.app.ui.components.PageLoading
+import com.babylanguage.app.ui.components.ProgressLine
 import com.babylanguage.app.ui.components.Shape8
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -70,7 +72,7 @@ fun StudyScreen(session: Session, nav: NavHostController) {
         }
     }
 
-    val current = study ?: return if (error != null) ErrorText(error) else Loading()
+    val current = study ?: return PageLoading(error)
     val card = current.card
 
     fun rate(rating: String) {
@@ -91,7 +93,15 @@ fun StudyScreen(session: Session, nav: NavHostController) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        PartHeader(Part.Vocabulary.label, current.done, current.total) { nav.popBackStack() }
+        Logo()
+        ProgressLine(current.done.toFloat() / maxOf(1, current.total))
+        Text(
+            if (current.total > 0) "${current.done} / ${current.total}" else "",
+            color = Palette.faint,
+            fontSize = 12.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
         ErrorText(error)
 
         if (card != null) {
@@ -103,7 +113,7 @@ fun StudyScreen(session: Session, nav: NavHostController) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             ) {
-                CARD_LABELS[card.word.status]?.let { Text(it, color = Palette.faint, fontSize = 11.sp, letterSpacing = 1.sp) }
+                CARD_LABELS[card.word.status]?.let { Text(it, color = Palette.faint, fontSize = 12.sp, letterSpacing = 0.3.sp) }
                 Text(card.word.text, color = Palette.text, fontSize = 48.sp, lineHeight = 56.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                 card.word.reading?.let { Text(it, color = Palette.muted, fontSize = 18.sp) }
                 Text(
@@ -117,9 +127,10 @@ fun StudyScreen(session: Session, nav: NavHostController) {
             Box(Modifier.padding(bottom = 16.dp)) {
                 if (revealed) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RateButton("Encore", Palette.red, !busy, Modifier.weight(1f)) { rate("again") }
-                        RateButton("Difficile", Palette.yellow, !busy, Modifier.weight(1f)) { rate("hard") }
-                        Button("Correct", { rate("good") }, Modifier.weight(1f), enabled = !busy)
+                        RateButton("Encore", Palette.red, Palette.strongRed, !busy, Modifier.weight(1f)) { rate("again") }
+                        RateButton("Difficile", Palette.softYellow, Palette.yellow, !busy, Modifier.weight(1f)) { rate("hard") }
+                        RateButton("Correct", Palette.primary, null, !busy, Modifier.weight(1f)) { rate("good") }
+                        RateButton("Facile", Palette.softSky, Palette.sky, !busy, Modifier.weight(1f)) { rate("easy") }
                     }
                 } else {
                     Button("Afficher", { revealed = true }, Modifier.fillMaxWidth(), ghost = true)
@@ -138,16 +149,17 @@ fun StudyScreen(session: Session, nav: NavHostController) {
     }
 }
 
+/** `border` null = main button, filled. */
 @Composable
-private fun RateButton(label: String, color: Color, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun RateButton(label: String, color: Color, border: Color?, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier
             .clip(Shape8)
-            .border(1.dp, color.copy(alpha = 0.4f), Shape8)
+            .then(if (border == null) Modifier.background(Palette.accent) else Modifier.border(1.dp, border.copy(alpha = 0.4f), Shape8))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = color, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Text(label, color = color, fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1)
     }
 }

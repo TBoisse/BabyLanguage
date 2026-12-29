@@ -6,7 +6,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,8 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -32,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -120,13 +116,22 @@ fun App(session: Session = viewModel()) {
 private fun SignedIn(session: Session) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
-    val route = entry?.destination?.route
-    val currentTab = Tab.entries.find { it.route == route }
+    val route = entry?.destination?.route.orEmpty()
+    // The other pages belong to a tab, like on the website.
+    val currentTab = when {
+        route.startsWith("train/") -> Tab.Learn
+        route.startsWith("extraction/") -> Tab.Extract
+        else -> Tab.entries.find { it.route == route } ?: Tab.Planning
+    }
 
     Scaffold(
         containerColor = Palette.primary,
-        topBar = { if (currentTab != null) Logo() },
-        bottomBar = { if (currentTab != null) BottomBar(currentTab) { nav.openTab(it) } },
+        bottomBar = {
+            BottomBar(currentTab) { tab ->
+                // Tab of the page displayed: back to its first page.
+                if (tab != currentTab || !nav.popBackStack(tab.route, inclusive = false)) nav.openTab(tab)
+            }
+        },
     ) { padding ->
         NavHost(
             nav,
@@ -153,13 +158,6 @@ private fun SignedIn(session: Session) {
                 ExtractionScreen(session, nav, it.arguments!!.getInt("id"))
             }
         }
-    }
-}
-
-@Composable
-private fun Logo() {
-    Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-        Image(painterResource(R.drawable.logo), contentDescription = null, Modifier.size(36.dp))
     }
 }
 

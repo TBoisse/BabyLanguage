@@ -73,7 +73,7 @@ keyPassword=…
   SharedPreferences, account/profiles/languages), `Images` (camera photos in the cache through a `FileProvider`,
   thumbnails, HEIC converted to JPEG before the upload), `Speech` (text-to-speech voice of the phone for the listening
   exercises, microphone recording for the speaking ones).
-- `ui/Theme.kt`: website palette and word state colours. `ui/components/`: shared widgets, line icons, word row and
+- `ui/Theme.kt`: website palette and word state colours. `ui/components/`: shared widgets, line icons, word blocks and
   "⋯" menu (optimistic update), annotated text, ordered image list. `ui/screens/`: one file per screen; `LearnScreen` =
   today's parts or the choice of a program, `StudyScreen` = vocabulary, `ExerciseScreen` = the four kinds of exercises.
 

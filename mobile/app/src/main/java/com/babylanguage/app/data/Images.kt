@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,4 +73,16 @@ object Images {
     }
 
     private fun open(resolver: ContentResolver, uri: Uri) = resolver.openInputStream(uri) ?: throw IOException("Fichier illisible")
+}
+
+/** Display name and size of a picked document (size null when the provider does not know it). */
+fun fileInfo(resolver: ContentResolver, uri: Uri): Pair<String, Long?> {
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val name = cursor.getString(0) ?: "fichier"
+            val size = if (cursor.isNull(1)) null else cursor.getLong(1)
+            return name to size
+        }
+    }
+    return (uri.lastPathSegment ?: "fichier") to null
 }

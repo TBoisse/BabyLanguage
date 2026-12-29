@@ -3,9 +3,13 @@
 package com.babylanguage.app.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 
 object Palette {
     val primary = Color(0xFF0A0A0A)
@@ -13,32 +17,32 @@ object Palette {
     val surface = Color(0xFF141414)
     val line = Color(0xFF262626)
     val text = Color(0xFFF5F5F5)
-    val muted = Color(0xFFA3A3A3)
+    val muted = Color(0xFFA1A1A1)
     val faint = Color(0xFF737373)
-    val red = Color(0xFFF87171)
-    val strongRed = Color(0xFFEF4444)
-    val orange = Color(0xFFF97316)
-    val yellow = Color(0xFFFACC15)
+    val off = Color(0xFF404040) // switch turned off
+    val slot = Color(0xFF525252) // place to fill
+    val red = Color(0xFFFF6467)
+    val strongRed = Color(0xFFFB2C36)
+    val softOrange = Color(0xFFFF8904)
+    val orange = Color(0xFFFF6900)
+    val softYellow = Color(0xFFFFDF20)
+    val yellow = Color(0xFFFDC700)
+    val softSky = Color(0xFF74D4FF)
+    val sky = Color(0xFF00BCFF)
 }
 
-/** Background of a word row, depending on its state (`Word.state`). */
-fun rowBackground(state: String): Color = when (state) {
-    "seen" -> Color(239, 68, 68).copy(alpha = 0.2f)
-    "to_learn" -> Color(249, 115, 22).copy(alpha = 0.2f)
-    "learning" -> Color(250, 204, 21).copy(alpha = 0.2f)
-    "known" -> Color(34, 197, 94).copy(alpha = 0.2f)
-    "hidden" -> Color(115, 115, 115).copy(alpha = 0.1f)
-    else -> Color.Transparent
+/** Colour of a word state (`Word.state`); null = no colour (unknown, hidden). */
+fun stateColor(state: String): Color? = when (state) {
+    "seen" -> Palette.strongRed
+    "to_learn" -> Palette.orange
+    "learning" -> Palette.yellow
+    "known" -> Palette.accent
+    else -> null
 }
 
-/** Annotated text: single words in running text need stronger colours than the rows. */
-fun textBackground(state: String): Color = when (state) {
-    "seen" -> Color(239, 68, 68).copy(alpha = 0.45f)
-    "to_learn" -> Color(249, 115, 22).copy(alpha = 0.45f)
-    "learning" -> Color(250, 204, 21).copy(alpha = 0.4f)
-    "known" -> Color(34, 197, 94).copy(alpha = 0.4f)
-    else -> Color.Transparent
-}
+/** Annotated text: same colours, lighter than the blocks (words in running text). */
+fun textBackground(state: String): Color? =
+    stateColor(state)?.copy(alpha = if (state == "seen" || state == "to_learn") 0.45f else 0.4f)
 
 @Composable
 fun BabyLanguageTheme(content: @Composable () -> Unit) {
@@ -55,6 +59,8 @@ fun BabyLanguageTheme(content: @Composable () -> Unit) {
             outline = Palette.line,
             error = Palette.red,
         ),
+        // Line height relative to the size, no letter spacing: like the website.
+        typography = Typography(bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 1.45.em)),
         content = content,
     )
 }
