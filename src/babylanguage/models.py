@@ -22,7 +22,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from babylanguage import srs
-from babylanguage.training import ExerciseKind, Level
+from babylanguage.training import MAX_HINTS, ExerciseKind, Level
 
 
 class Base(DeclarativeBase):
@@ -318,6 +318,8 @@ class ProgramItem(Base):
     # Used during the current pass, back to 0 once it is recorded.
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     listens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Writing: words already in place at the next pass (`training.next_hints`).
+    hints: Mapped[int] = mapped_column(Integer, default=MAX_HINTS, server_default=str(MAX_HINTS))
 
 
 class ProgramPass(Base):

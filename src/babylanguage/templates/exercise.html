@@ -34,7 +34,7 @@
       {% else %}
       <div id="word-order" lang="{{ lang }}" class="flex flex-col gap-6 text-lg">
         <div role="group" aria-label="Phrase" class="flex flex-wrap gap-2">
-          {% for _ in words %}<div data-slot class="flex h-11 min-w-16 border-b border-neutral-600"></div>{% endfor %}
+          {% for word in places %}<div data-slot class="flex h-11 min-w-16 border-b {{ 'border-transparent' if word else 'border-neutral-600' }}">{% if word %}<span class="flex flex-1 items-center justify-center px-1">{{ word }}</span>{% endif %}</div>{% endfor %}
         </div>
         <div id="word-bank" role="group" aria-label="Mots à placer" class="flex flex-wrap content-start gap-2">
           {% for word in words %}<button type="button" data-word class="h-11 rounded-lg border border-line bg-surface px-3 hover:border-neutral-500">{{ word }}</button>{% endfor %}

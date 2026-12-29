@@ -9,7 +9,12 @@ from difflib import SequenceMatcher
 from babylanguage.nlp import japanese
 from babylanguage.nlp.detection import sentences
 from babylanguage.nlp.normalize import normalize
-from babylanguage.training import MAX_SENTENCE_WORDS, MIN_SENTENCE_WORDS, MIN_TILES
+from babylanguage.training import (
+    MAX_SENTENCE_WORDS,
+    MIN_SENTENCE_WORDS,
+    MIN_TILES,
+    hint_limit,
+)
 
 _MAX_CHARS = 150  # cheap filter before counting words
 _WORD = re.compile(r"\w+")
@@ -92,6 +97,19 @@ def shuffled(tiles: list[Tile]) -> list[str]:
     while result == words and len(set(words)) > 1:
         random.shuffle(result)
     return result
+
+
+def word_order(
+    sentence: str, code: str, hints: int, seed: str
+) -> tuple[list[str | None], list[str]]:
+    """Word order exercise: one entry per place (the word when it is given as a hint), and the
+    other words, shuffled. The same seed gives the same hints: reloading the exercise must not
+    reveal more words."""
+    tiles = split_tiles(sentence, code)
+    count = min(hints, hint_limit(len(tiles)))
+    given = set(random.Random(seed).sample(range(len(tiles)), count))
+    places = [tile.text if i in given else None for i, tile in enumerate(tiles)]
+    return places, shuffled([tile for i, tile in enumerate(tiles) if i not in given])
 
 
 def pick_sentences(segments: list, code: str) -> list[Sentence]:

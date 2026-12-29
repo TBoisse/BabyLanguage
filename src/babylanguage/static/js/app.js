@@ -551,7 +551,9 @@ if (exercise && profileId) {
     }));
     document.getElementById("correction-heard").textContent =
       transcript === undefined || correct ? "" : `Entendu : ${transcript || "rien"}`;
-    placedWords().forEach((word, i) => word.classList.add(placed[i] ? "text-accent" : "text-red-400"));
+    placedWords().forEach((word, i) => {
+      if (word.matches("[data-word]")) word.classList.add(placed[i] ? "text-accent" : "text-red-400"); // not the hints
+    });
     if (left) {
       input?.focus();
       input?.select();

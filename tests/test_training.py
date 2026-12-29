@@ -12,6 +12,7 @@ from babylanguage.nlp.exercises import (
     shuffled,
     split_tiles,
     word_count,
+    word_order,
 )
 from babylanguage.services.program import ProgramError, draw_sentences
 from babylanguage.training import (
@@ -20,6 +21,8 @@ from babylanguage.training import (
     ExerciseKind,
     Level,
     daily_quota,
+    hint_limit,
+    next_hints,
 )
 
 START = date(2026, 1, 1)
@@ -141,6 +144,34 @@ def test_shuffled_is_never_the_solution():
     results = [shuffled(tiles) for _ in range(100)]
     assert ["il", "dort", "ici"] not in results
     assert all(sorted(r) == ["dort", "ici", "il"] for r in results)
+
+
+def test_word_order_gives_hints():
+    sentence = "Le chien mange une pomme rouge ici."
+    words = [t.text for t in split_tiles(sentence, "fr")]
+    places, others = word_order(sentence, "fr", 4, "1-1")
+    assert sum(p is not None for p in places) == 4
+    assert all(p in (None, w) for p, w in zip(places, words, strict=True))
+    assert sorted([*filter(None, places), *others]) == sorted(words)
+    assert others != [w for p, w in zip(places, words, strict=True) if p is None]
+    # Reloading the exercise does not reveal more words.
+    assert all(word_order(sentence, "fr", 4, "1-1")[0] == places for _ in range(20))
+    assert word_order(sentence, "fr", 0, "1-1")[0] == [None] * len(words)
+
+
+def test_short_sentence_keeps_words_to_place():
+    places, others = word_order("Le chat dort ici.", "fr", 4, "1-1")
+    assert places.count(None) == len(others) == 2
+
+
+def test_hints_follow_the_results():
+    limit = hint_limit(8)
+    assert limit == 4
+    assert [next_hints(n, limit, True) for n in (4, 3, 1, 0)] == [3, 2, 0, 0]
+    assert [next_hints(n, limit, False) for n in (4, 3, 0)] == [4, 4, 1]
+    # Short sentence: counted from the hints really shown.
+    assert hint_limit(5) == 3
+    assert next_hints(4, 3, True) == 2 and next_hints(4, 3, False) == 3
 
 
 def test_correct_order():

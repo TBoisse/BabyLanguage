@@ -16,6 +16,8 @@ DURATION_DAYS = 30
 MIN_SENTENCE_WORDS = 5
 MAX_SENTENCE_WORDS = 12
 MIN_TILES = 4  # words to put in order (writing); Japanese ones may group several tokens
+MAX_HINTS = 4  # words already in place in a sentence to put in order (first pass)
+MIN_FREE_TILES = 2  # words always left to place, however short the sentence
 MAX_ATTEMPTS = 3  # answers per pass; after the last one the solution is shown
 MAX_LISTENS = 3  # times a sentence can be played per pass
 
@@ -66,6 +68,17 @@ TARGETS = {
         ExerciseKind.WRITING: Target(items=60, per_day=20),
     },
 }
+
+
+def hint_limit(tiles: int) -> int:
+    """Most words that can be given in a sentence of `tiles` words."""
+    return max(0, min(MAX_HINTS, tiles - MIN_FREE_TILES))
+
+
+def next_hints(hints: int, limit: int, correct: bool) -> int:
+    """Hints of the next pass over a sentence: one less once found, one more once failed."""
+    shown = min(hints, limit)
+    return max(0, shown - 1) if correct else min(limit, shown + 1)
 
 
 def last_day(started_on: date) -> date:

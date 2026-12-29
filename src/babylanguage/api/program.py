@@ -22,7 +22,6 @@ from babylanguage.nlp.exercises import (
     correct,
     correct_order,
     masked,
-    shuffled,
     split_tiles,
 )
 from babylanguage.nlp.media import MediaError, transcribe_speech
@@ -37,6 +36,7 @@ from babylanguage.training import (
     ExerciseKind,
     Level,
     day_number,
+    hint_limit,
 )
 
 # Parts of the training, in the order they are done.
@@ -144,12 +144,12 @@ async def get_exercise(
         return result | {"extraction_id": extraction.id, "title": extraction.display_title}
     if kind != ExerciseKind.WRITING:
         return result | {"sentence": item.sentence}
-    # The solution is not sent: only its words, in another order.
-    tiles = await asyncio.to_thread(split_tiles, item.sentence, profile.source_lang)
-    words = shuffled(tiles)
+    # The solution is not sent: only the words given, and the others in another order.
+    places, words = await programs.writing_words(exercise, profile.source_lang)
     # `parts` and `hints`: apps that only know the former exercise (blanks to fill) show the
-    # words above a single field, in which the sentence is typed.
-    return result | {"words": words, "parts": ["", ""], "hints": words}
+    # words above a single field, in which the whole sentence is typed.
+    every_word = sorted([*words, *filter(None, places)], key=str.casefold)
+    return result | {"places": places, "words": words, "parts": ["", ""], "hints": every_word}
 
 
 async def _owned_item(
@@ -171,10 +171,17 @@ def _incomplete() -> HTTPException:
 
 
 async def _correction(
-    db: SessionDep, account: Account, item: ProgramItem, number: int, result: Correction
+    db: SessionDep,
+    account: Account,
+    item: ProgramItem,
+    number: int,
+    result: Correction,
+    max_hints: int = 0,
 ) -> dict:
     """Counts the attempt; the solution is only given once the pass is over."""
-    left = await programs.record_attempt(db, item, number, result.correct, today_for(account))
+    left = await programs.record_attempt(
+        db, item, number, result.correct, today_for(account), max_hints
+    )
     if left is None:
         raise _already_done()
     pieces = result.pieces
@@ -206,7 +213,11 @@ async def check(
             raise _incomplete() from None
     else:
         raise _incomplete()
-    return {**await _correction(db, account, item, data.number, result), "placed": placed}
+    max_hints = 0
+    if item.kind == ExerciseKind.WRITING:
+        max_hints = hint_limit(len(await asyncio.to_thread(split_tiles, item.sentence, code)))
+    correction = await _correction(db, account, item, data.number, result, max_hints)
+    return {**correction, "placed": placed}
 
 
 @router.post("/items/{item_id}/speech", response_model=SpeechOut)

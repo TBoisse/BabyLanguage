@@ -20,7 +20,7 @@ from babylanguage.models import (
     ProgramItem,
     ProgramPass,
 )
-from babylanguage.nlp.exercises import Sentence, pick_sentences
+from babylanguage.nlp.exercises import Sentence, pick_sentences, word_order
 from babylanguage.services import learning
 from babylanguage.training import (
     MAX_ATTEMPTS,
@@ -30,6 +30,7 @@ from babylanguage.training import (
     ExerciseKind,
     Level,
     daily_quota,
+    next_hints,
 )
 
 
@@ -240,6 +241,13 @@ async def next_exercise(db: AsyncSession, program: Program, kind: ExerciseKind) 
     return Exercise(row[0], row[1] + 1) if row else None
 
 
+async def writing_words(exercise: Exercise, code: str) -> tuple[list[str | None], list[str]]:
+    """Places of the sentence (filled with the hints) and words to put in the others."""
+    item = exercise.item
+    seed = f"{item.id}-{exercise.number}"  # other hints at each pass
+    return await asyncio.to_thread(word_order, item.sentence, code, item.hints, seed)
+
+
 async def get_item(db: AsyncSession, profile: Profile, item_id: int) -> ProgramItem | None:
     return await db.scalar(
         select(ProgramItem)
@@ -271,16 +279,24 @@ async def record_pass(db: AsyncSession, item: ProgramItem, number: int, today: d
 
 
 async def record_attempt(
-    db: AsyncSession, item: ProgramItem, number: int, correct: bool, today: date
+    db: AsyncSession,
+    item: ProgramItem,
+    number: int,
+    correct: bool,
+    today: date,
+    max_hints: int = 0,
 ) -> int | None:
     """Counts an answer and returns the attempts left: 0 once the pass is over (right answer
-    or last attempt, the pass is then recorded). None when `number` is not the next pass."""
+    or last attempt, the pass is then recorded). None when `number` is not the next pass.
+    `max_hints` (writing): most hints this sentence can have."""
     if not await _lock_pass(db, item, number):
         return None
     item.attempts += 1
     left = 0 if correct else max(0, MAX_ATTEMPTS - item.attempts)
     if left == 0:
         _add_pass(db, item, number, today)
+        if item.kind == ExerciseKind.WRITING:
+            item.hints = next_hints(item.hints, max_hints, correct)
     await db.commit()
     return left
 
