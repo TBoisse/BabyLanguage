@@ -490,7 +490,7 @@ if (study && profileId) {
   document.addEventListener("keydown", (event) => {
     if (event.target.matches("input, textarea, select")) return;
     if (event.key === " " || event.key === "Enter") { event.preventDefault(); reveal(); }
-    const rating = { 1: "again", 2: "hard", 3: "good" }[event.key];
+    const rating = { 1: "again", 2: "hard", 3: "good", 4: "easy" }[event.key];
     if (rating) rate(rating);
   });
 

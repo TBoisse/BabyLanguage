@@ -9,6 +9,7 @@ from sqlalchemy import Select, and_, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from babylanguage import srs
 from babylanguage.models import (
     AccountLemma,
     ExtractionWord,
@@ -148,6 +149,13 @@ async def get_word(db: AsyncSession, profile: Profile, lemma_id: int) -> WordRow
     return _to_row(row) if row else None
 
 
+def _reset_learning(pw: ProfileWord) -> None:
+    pw.interval_days = 0
+    pw.ease = srs.INITIAL_EASE
+    pw.steps_left = 0
+    pw.due_on = None
+
+
 async def apply_action(
     db: AsyncSession, profile: Profile, lemma_id: int, action: WordAction
 ) -> None:
@@ -158,7 +166,6 @@ async def apply_action(
             lemma_id=lemma_id,
             status=WordStatus.UNKNOWN,
             hidden=False,
-            degree=0,
         )
         db.add(pw)
     match action:
@@ -172,12 +179,10 @@ async def apply_action(
                 pw.due_on = None  # learned words leave the review cycle
         case WordAction.TO_LEARN:
             pw.status = WordStatus.TO_LEARN
-            pw.degree = 0
-            pw.due_on = None
+            _reset_learning(pw)
         case WordAction.UNKNOWN:
             pw.status = WordStatus.UNKNOWN
-            pw.degree = 0
-            pw.due_on = None
+            _reset_learning(pw)
     await db.commit()
 
 
@@ -206,7 +211,6 @@ async def record_encounters(db: AsyncSession, profile: Profile, counts: dict[int
                     "lemma_id": lid,
                     "status": WordStatus.SEEN,
                     "hidden": False,
-                    "degree": 0,
                 }
                 for lid, _ in chunk
             ]

@@ -161,7 +161,7 @@ class StudyOut(BaseModel):
 
 
 class AnswerIn(BaseModel):
-    rating: str = Field(pattern="^(again|hard|good)$")
+    rating: str = Field(pattern="^(again|hard|good|easy)$")
 
 
 class AgendaDayOut(BaseModel):

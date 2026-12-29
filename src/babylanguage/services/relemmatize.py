@@ -134,7 +134,15 @@ async def _merge_states(db: AsyncSession, old: int, new: int) -> None:
             db.expunge(row)
             continue
         if _STATUS_RANK[row.status] > _STATUS_RANK[current.status]:
-            for attr in ("status", "hidden", "degree", "due_on", "last_reviewed_at"):
+            for attr in (
+                "status",
+                "hidden",
+                "interval_days",
+                "ease",
+                "steps_left",
+                "due_on",
+                "last_reviewed_at",
+            ):
                 setattr(current, attr, getattr(row, attr))
         await db.delete(row)
     await db.flush()

@@ -153,7 +153,7 @@ class ProfileWord(Base):
 
     __tablename__ = "profile_words"
     __table_args__ = (
-        CheckConstraint(f"degree BETWEEN 0 AND {srs.MAX_DEGREE}", name="profile_word_degree_range"),
+        CheckConstraint("interval_days >= 0", name="profile_word_interval_positive"),
         Index("ix_profile_words_due", "profile_id", "status", "due_on"),
     )
 
@@ -167,7 +167,13 @@ class ProfileWord(Base):
         _enum(WordStatus, "word_status"), default=WordStatus.SEEN
     )
     hidden: Mapped[bool] = mapped_column(Boolean, default=False)
-    degree: Mapped[int] = mapped_column(Integer, default=0)  # learning degree ("en cours")
+    # Spacing of a word "en cours" (`srs.Card`): current interval (0 = not graduated yet), ease
+    # in thousandths, learning steps to go through before the next review in days (0 = none).
+    interval_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    ease: Mapped[int] = mapped_column(
+        Integer, default=srs.INITIAL_EASE, server_default=str(srs.INITIAL_EASE)
+    )
+    steps_left: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     due_on: Mapped[date | None] = mapped_column(Date)  # next review ("en cours")
     last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
@@ -261,6 +267,8 @@ class StudyItem(Base):
     lemma_id: Mapped[int] = mapped_column(ForeignKey("lemmas.id", ondelete="CASCADE"))
     kind: Mapped[StudyKind] = mapped_column(_enum(StudyKind, "study_kind"))
     position: Mapped[int] = mapped_column(Integer)
+    # Already shown today and in a learning step: when to show it again.
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     done: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -273,8 +281,8 @@ class ReviewLog(Base):
     )
     lemma_id: Mapped[int] = mapped_column(ForeignKey("lemmas.id", ondelete="CASCADE"))
     rating: Mapped[srs.Rating] = mapped_column(_enum(srs.Rating, "review_rating"))
-    degree_before: Mapped[int] = mapped_column(Integer)
-    degree_after: Mapped[int] = mapped_column(Integer)
+    interval_before: Mapped[int] = mapped_column(Integer)
+    interval_after: Mapped[int] = mapped_column(Integer)
     reviewed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -2,9 +2,9 @@
 
 import random
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -83,8 +83,12 @@ async def get_or_create_session(db: AsyncSession, profile: Profile, today: date)
     for kind in StudyKind:
         missing = _quota(profile, kind) - drawn[kind]
         if missing > 0:
+            # As in Anki: words left in the middle of their learning steps, then the oldest due
+            # dates, at random within a day. New words have no due date: drawn uniformly.
             stmt = (
-                _eligible(profile, kind, today, session.id).order_by(func.random()).limit(missing)
+                _eligible(profile, kind, today, session.id)
+                .order_by((ProfileWord.steps_left > 0).desc(), ProfileWord.due_on, func.random())
+                .limit(missing)
             )
             new += [(lid, kind) for lid in (await db.scalars(stmt)).all()]
     if new:
@@ -134,43 +138,72 @@ async def progress(db: AsyncSession, session_id: int) -> Progress:
 
 
 async def current_item(db: AsyncSession, session: StudySession) -> StudyItem | None:
+    """Next card, in Anki's order: learning steps that have elapsed, then the rest of the
+    stack, then the steps still running (shown early rather than making the user wait)."""
+    rank = case(
+        (StudyItem.due_at <= datetime.now(UTC), 0),
+        (StudyItem.due_at.is_(None), 1),
+        else_=2,
+    )
     return await db.scalar(
         select(StudyItem)
         .where(StudyItem.session_id == session.id, StudyItem.done.is_(False))
-        .order_by(StudyItem.position)
+        .order_by(rank, StudyItem.due_at, StudyItem.position)
         .limit(1)
     )
+
+
+async def _step_due_at(db: AsyncSession, item: StudyItem, delay: timedelta) -> datetime:
+    """When to show a card again. Once only running steps are left, cards are shown early: the
+    card just answered then goes after the next one, so it is not shown twice in a row."""
+    due_at = datetime.now(UTC) + delay
+    others = (
+        await db.scalars(
+            select(StudyItem.due_at).where(
+                StudyItem.session_id == item.session_id,
+                StudyItem.id != item.id,
+                StudyItem.done.is_(False),
+            )
+        )
+    ).all()
+    if others and None not in others:
+        due_at = max(due_at, min(others) + timedelta(seconds=1))
+    return due_at
 
 
 async def answer(
     db: AsyncSession, profile: Profile, item: StudyItem, rating: srs.Rating, today: date
 ) -> None:
     pw = await db.get_one(ProfileWord, (profile.id, item.lemma_id))
-    before = pw.degree
-    studied = pw.status in (WordStatus.TO_LEARN, WordStatus.LEARNING)
-    if studied:
+    before = pw.interval_days
+    # Done, unless a learning step follows. A word may also have left the learning cycle
+    # since it was drawn (e.g. set to learned).
+    item.done = True
+    if pw.status in (WordStatus.TO_LEARN, WordStatus.LEARNING):
+        if pw.status == WordStatus.TO_LEARN:
+            card = srs.NEW_CARD
+        else:
+            card = srs.Card(pw.interval_days, pw.ease, pw.steps_left)
+        days_late = (today - pw.due_on).days if pw.due_on else 0
+        card, delay = srs.schedule(card, rating, days_late, random.random())
         # The first review turns "à apprendre" into "en cours", whatever the rating.
         pw.status = WordStatus.LEARNING
-        pw.degree = srs.next_degree(before, rating)
-        # Encore: due today, so an unfinished stack brings the word back tomorrow.
-        pw.due_on = today if rating == srs.Rating.AGAIN else srs.next_due(today, pw.degree)
-    if studied and rating == srs.Rating.AGAIN:
-        # Back to the end of today's stack.
-        max_position = await db.scalar(
-            select(func.max(StudyItem.position)).where(StudyItem.session_id == item.session_id)
-        )
-        item.position = (max_position or 0) + 1
-    else:
-        # Done (or the word left the learning cycle since it was drawn, e.g. set to learned).
-        item.done = True
+        pw.interval_days, pw.ease, pw.steps_left = card.interval, card.ease, card.steps_left
+        if delay is None:
+            pw.due_on = today + timedelta(days=card.interval)
+        else:
+            # Due today, so an unfinished stack brings the word back tomorrow.
+            pw.due_on = today
+            item.done = False
+            item.due_at = await _step_due_at(db, item, delay)
     pw.last_reviewed_at = datetime.now(UTC)
     db.add(
         ReviewLog(
             profile_id=profile.id,
             lemma_id=item.lemma_id,
             rating=rating,
-            degree_before=before,
-            degree_after=pw.degree,
+            interval_before=before,
+            interval_after=pw.interval_days,
         )
     )
     await db.commit()
