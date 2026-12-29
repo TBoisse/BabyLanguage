@@ -19,23 +19,23 @@
 {%- endmacro %}
 
 {% macro word_row(w) -%}
-<li class="word-row flex items-center gap-3 rounded-lg px-3 py-2" data-lemma="{{ w.lemma_id }}" data-state="{{ 'hidden' if w.hidden else w.status.value }}" data-status="{{ w.status.value }}" data-hidden="{{ 'true' if w.hidden else 'false' }}">
-  <span class="w-10 shrink-0 text-right text-xs tabular-nums text-neutral-500" title="Rang de fréquence dans la langue">{{ w.rank or "" }}</span>
-  <div class="flex min-w-0 flex-1 items-center gap-4">
-    <div class="flex shrink-0 flex-col leading-tight">
-      <span class="font-medium">{{ w.text }}</span>
-      {%- if w.reading %}<span class="text-xs text-neutral-400">{{ w.reading }}</span>{% endif %}
-    </div>
-    <span class="truncate text-neutral-400">{{ w.translation or "—" }}</span>
+<li class="word-row grid grid-cols-[1fr_auto] content-between gap-1 p-2" data-lemma="{{ w.lemma_id }}" data-state="{{ 'hidden' if w.hidden else w.status.value }}" data-status="{{ w.status.value }}" data-hidden="{{ 'true' if w.hidden else 'false' }}">
+  <span class="min-h-10 text-[40px] leading-none font-extrabold tracking-tighter" title="Rang de fréquence dans la langue">{{ w.rank or "" }}</span>
+  <button type="button" class="word-menu self-start rounded-md p-1 hover:bg-current/10" aria-label="Actions">{{ icon("more", "size-5") }}</button>
+  <div class="col-span-2 flex min-w-0 flex-col">
+    <span class="text-xl leading-tight font-extrabold wrap-anywhere">{{ w.text }}</span>
+    {%- if w.reading %}<span class="text-xs">{{ w.reading }}</span>{% endif %}
+    <span class="truncate text-sm">{{ w.translation or "—" }}</span>
   </div>
-  {%- if w.in_source %}<span class="text-xs tabular-nums text-neutral-500" title="Occurrences dans la source">×{{ w.in_source }}</span>{% endif %}
-  <span class="w-8 text-right text-sm tabular-nums text-neutral-400" title="Rencontres">{{ w.encounters }}</span>
-  <button type="button" class="word-menu -mr-1 rounded-md p-1 text-neutral-400 hover:bg-white/10 hover:text-neutral-100" aria-label="Actions">{{ icon("more", "size-5") }}</button>
+  <p class="col-span-2 flex flex-wrap gap-x-2 text-xs tabular-nums">
+    {%- if w.in_source %}<span>Dans la source : <b>{{ w.in_source }}</b></span>{% endif %}
+    <span>Rencontres : <b>{{ w.encounters }}</b></span>
+  </p>
 </li>
 {%- endmacro %}
 
 {% macro word_list(words, empty="Aucun mot.") -%}
-<ul class="word-list flex flex-col gap-1">
+<ul class="word-list grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-2">
   {% for w in words %}{{ word_row(w) }}{% endfor %}
 </ul>
 {% if not words %}<p class="py-8 text-center text-neutral-500">{{ empty }}</p>{% endif %}

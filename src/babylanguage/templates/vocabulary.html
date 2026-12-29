@@ -2,6 +2,27 @@
 {% from "macros.html" import word_list, icon %}
 {% block title %}Vocabulaire · BabyLanguage{% endblock %}
 {% block content %}
+<header class="mb-8 grid gap-4 md:grid-cols-2 md:items-center md:gap-8">
+  <h1 class="text-4xl leading-none font-extrabold tracking-tight md:text-5xl">Du plus au moins fréquent</h1>
+  <div>
+    <p class="text-sm text-neutral-400">Chaque bloc donne le rang du mot, sa {{ "lecture, sa " if profile.source_lang == "ja" }}traduction et vos rencontres. Sa couleur indique où vous en êtes.</p>
+    <ul class="mt-1 -mb-2 -ml-1 flex flex-wrap gap-x-2 text-sm text-neutral-300" aria-label="Couleurs">
+      {% for label, colour, meaning in [
+        ("Inconnu", "bg-neutral-800", "Vous ne l’avez pas encore rencontré dans vos textes."),
+        ("Vu", "bg-red-500", "Vous l’avez rencontré dans au moins un texte, sans choisir de l’apprendre."),
+        ("À apprendre", "bg-orange-500", "Vous l’avez choisi : il sera proposé comme nouveau mot dans Apprendre."),
+        ("En cours", "bg-yellow-400", "Vous l’avez déjà étudié : il revient régulièrement en révision."),
+        ("Appris", "bg-accent", "Vous l’avez marqué comme appris : il n’est plus proposé."),
+      ] %}
+      <li><button type="button" data-tip="{{ meaning }}" aria-describedby="tip" class="flex cursor-help items-center gap-2 rounded-md px-1 py-2 hover:text-neutral-100"><span class="size-3 {{ colour }}"></span><span data-tip-title>{{ label }}</span></button></li>
+      {% endfor %}
+    </ul>
+    <div id="tip" role="tooltip" class="pointer-events-none fixed z-30 hidden w-64 rounded-lg border border-line bg-surface px-3 py-2 text-sm shadow-xl">
+      <p class="font-medium"></p>
+      <p class="text-neutral-400"></p>
+    </div>
+  </div>
+</header>
 {% if coverage.total %}
 {% set c = coverage %}
 <section id="coverage" class="mb-4" aria-label="États des {{ c.total }} mots les plus fréquents">

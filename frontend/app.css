@@ -41,25 +41,31 @@
   @apply rounded-xl border border-line bg-surface p-4;
 }
 
-/* Word state: background colour of the row. */
+/* Word state: colour of the block. */
 @layer components {
+  .word-row {
+    @apply bg-neutral-800 text-neutral-100;
+  }
+  .word-row:is([data-state="seen"], [data-state="to_learn"], [data-state="learning"], [data-state="known"]) {
+    @apply text-primary;
+  }
   .word-row[data-state="seen"] {
-    @apply bg-red-500/20;
+    @apply bg-red-500;
   }
   .word-row[data-state="to_learn"] {
-    @apply bg-orange-500/20;
+    @apply bg-orange-500;
   }
   .word-row[data-state="learning"] {
-    @apply bg-yellow-400/20;
+    @apply bg-yellow-400;
   }
   .word-row[data-state="known"] {
-    @apply bg-accent/20;
+    @apply bg-accent;
   }
   .word-row[data-state="hidden"] {
-    @apply bg-neutral-500/10 opacity-40;
+    @apply opacity-40;
   }
 
-  /* Annotated text: same colours, stronger than the rows (single words in running text);
+  /* Annotated text: same colours, lighter than the blocks (words in running text);
      a hidden word is not coloured. */
   .word-chip {
     @apply cursor-pointer rounded px-0.5 hover:outline hover:outline-1 hover:outline-neutral-500;

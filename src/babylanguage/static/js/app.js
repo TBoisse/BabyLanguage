@@ -145,20 +145,13 @@ document.addEventListener("click", (event) => {
 
 /* --- Vocabulary: filters and infinite scroll ------------------------------------------ */
 
-const filters = document.getElementById("word-filters");
-if (filters) {
-  let timer;
-  filters.addEventListener("input", (event) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => filters.requestSubmit(), event.target.type === "radio" ? 0 : 350);
-  });
-  const q = filters.querySelector("input[name=q]");
-  if (q && q.value) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
-}
-
 const vocabulary = document.getElementById("vocabulary");
-const sentinel = document.getElementById("word-sentinel");
-if (vocabulary && sentinel) {
+let wordObserver = null;
+
+function watchWordList() {
+  wordObserver?.disconnect();
+  const sentinel = document.getElementById("word-sentinel"); // only when there may be more words
+  if (!sentinel) return;
   const list = vocabulary.querySelector(".word-list");
   const pageSize = Number(vocabulary.dataset.pageSize);
   let loading = false;
@@ -172,6 +165,7 @@ if (vocabulary && sentinel) {
     });
     try {
       const html = await (await fetch(`/partials/words?${params}`)).text();
+      if (!list.isConnected) return; // another search was made meanwhile
       const template = document.createElement("template");
       template.innerHTML = html;
       const rows = template.content.querySelectorAll(".word-row").length;
@@ -183,6 +177,77 @@ if (vocabulary && sentinel) {
     }
   }, { rootMargin: "600px" });
   observer.observe(sentinel);
+  wordObserver = observer;
+}
+if (vocabulary) watchWordList();
+
+const SEARCH_DELAY = 350; // ms without typing before searching (debounce)
+const filters = document.getElementById("word-filters");
+if (filters && vocabulary) {
+  let timer;
+  let request = null;
+  // The list is replaced in place: reloading the page would interrupt the typing.
+  const search = async () => {
+    clearTimeout(timer);
+    request?.abort(); // only the last search matters
+    const current = request = new AbortController();
+    const params = new URLSearchParams([...new FormData(filters)].filter(([, value]) => value));
+    const url = `${window.location.pathname}${params.size ? `?${params}` : ""}`;
+    try {
+      const response = await fetch(url, { signal: current.signal });
+      if (!response.ok) throw new Error();
+      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      const found = page.getElementById("vocabulary");
+      if (!found) { window.location.href = url; return; } // signed out
+      closeMenu();
+      Object.assign(vocabulary.dataset, found.dataset);
+      vocabulary.replaceChildren(...found.childNodes);
+      window.history.replaceState(null, "", url);
+      const hidden = vocabulary.getBoundingClientRect().top - filters.getBoundingClientRect().bottom;
+      if (hidden < 0) window.scrollBy(0, hidden - 16); // back to the first results
+      watchWordList();
+    } catch (error) {
+      if (error.name !== "AbortError") toast("Recherche impossible");
+    }
+  };
+  filters.addEventListener("input", (event) => {
+    clearTimeout(timer);
+    timer = setTimeout(search, event.target.type === "radio" ? 0 : SEARCH_DELAY);
+  });
+  filters.addEventListener("submit", (event) => { // Enter: no need to wait
+    event.preventDefault();
+    search();
+  });
+}
+
+// Meaning of the colours: shown on hover or keyboard focus, on tap with a touch screen.
+const tip = document.getElementById("tip");
+if (tip) {
+  const [title, text] = tip.children;
+  let current = null;
+  const hide = () => { tip.classList.add("hidden"); current = null; };
+  const show = (button) => {
+    current = button;
+    title.textContent = button.querySelector("[data-tip-title]").textContent;
+    text.textContent = button.dataset.tip;
+    tip.classList.remove("hidden");
+    const rect = button.getBoundingClientRect();
+    const right = document.documentElement.clientWidth - tip.offsetWidth - 8;
+    tip.style.top = `${rect.bottom + 4}px`;
+    tip.style.left = `${Math.max(8, Math.min(rect.left, right))}px`;
+  };
+  for (const button of document.querySelectorAll("[data-tip]")) {
+    button.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") show(button); });
+    button.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hide(); });
+    button.addEventListener("focus", () => { if (button.matches(":focus-visible")) show(button); });
+    button.addEventListener("blur", hide);
+    button.addEventListener("click", (e) => {
+      if (current === button && e.pointerType !== "mouse") hide(); else show(button);
+    });
+  }
+  document.addEventListener("click", (e) => { if (!e.target.closest("[data-tip]")) hide(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+  window.addEventListener("scroll", hide, { passive: true });
 }
 
 /* --- Extraction ------------------------------------------------------------------------ */
