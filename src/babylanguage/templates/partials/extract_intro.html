@@ -1,0 +1,52 @@
+{# Title and description of the extraction page. "steps" is the one displayed; "numbers" and
+   "example" are kept for an A/B test (`_extract_intro` in web/routes.py). #}
+{% set language = src.name | lower %}
+{% if intro == "steps" %}
+<header class="mb-8">
+  <h1 class="text-4xl leading-none font-extrabold tracking-tight md:text-5xl">Du texte au vocabulaire</h1>
+  <ol class="mt-6 grid gap-4 md:grid-cols-3 md:gap-8">
+    {% for title, text in [
+      ("Donnez une source", "Texte, lien YouTube, vidéo ou images, en " ~ language ~ "."),
+      ("Les mots sont relevés", "Noms, verbes, adjectifs et adverbes, à leur forme de base."),
+      ("Retrouvez-les", "Traduits et comptés dans votre vocabulaire."),
+    ] %}
+    <li class="flex gap-3">
+      <span class="text-[40px] leading-none font-extrabold tracking-tighter text-accent">{{ loop.index }}</span>
+      <p class="text-sm text-neutral-400"><span class="block text-base font-semibold text-neutral-100">{{ title }}</span>{{ text }}</p>
+    </li>
+    {% endfor %}
+  </ol>
+</header>
+
+{% elif intro == "numbers" %}
+<header class="mb-8">
+  <h1 class="flex flex-wrap gap-x-8 gap-y-2 font-extrabold">
+    {% for count, label in [(totals.texts, "texte" ~ ("s" if totals.texts > 1)), (totals.words, "mot" ~ ("s différents" if totals.words > 1))] %}
+    <span class="flex items-baseline gap-2"><span class="text-5xl leading-none tracking-tighter tabular-nums md:text-6xl">{{ "{:,}".format(count).replace(",", "\u202f") }}</span> <span class="text-xl">{{ label }}</span></span>
+    {% endfor %}
+  </h1>
+  <p class="mt-4 text-sm text-neutral-400">Ce que vous avez déjà extrait en {{ language }}. Ajoutez un texte, une vidéo ou des images pour continuer.</p>
+</header>
+
+{% elif intro == "example" %}
+{# One short sentence per source language; the words an extraction keeps are between "*". #}
+{% set example = {
+  "fr": "Le *chien* *dort* dans la *cuisine*.",
+  "en": "The *dog* *sleeps* in the *kitchen*.",
+  "es": "El *perro* *duerme* en la *cocina*.",
+  "it": "Il *cane* *dorme* in *cucina*.",
+  "el": "Ο *σκύλος* *κοιμάται* στην *κουζίνα*.",
+  "ru": "*Собака* *спит* на *кухне*.",
+  "ja": "*犬*が*台所*で*寝ている*。",
+  "pt": "O *cão* *dorme* na *cozinha*.",
+  "nb": "*Hunden* *sover* på *kjøkkenet*.",
+}[profile.source_lang] %}
+<header class="mb-8">
+  <h1 class="text-2xl font-extrabold">Lisez, les mots suivent</h1>
+  <p lang="{{ profile.source_lang }}" class="mt-4 text-3xl leading-normal font-semibold text-neutral-500 md:text-4xl md:leading-normal">
+    {%- for part in example.split("*") %}{% if loop.index is even %}<span class="rounded-lg bg-accent px-2 text-primary">{{ part }}</span>{% else %}{{ part }}{% endif %}{% endfor -%}
+  </p>
+  <p class="mt-4 text-sm text-neutral-400">Dans un texte, une vidéo ou des images, les noms, verbes, adjectifs et adverbes sont relevés, traduits et ajoutés à vos rencontres.</p>
+</header>
+
+{% endif %}

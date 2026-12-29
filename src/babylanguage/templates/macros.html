@@ -18,6 +18,14 @@
 </svg>
 {%- endmacro %}
 
+{# Title of a page and, in the call block, its description. #}
+{% macro page_header(title) -%}
+<header class="mb-8 grid gap-4 md:grid-cols-2 md:items-center md:gap-8">
+  <h1 class="text-4xl leading-none font-extrabold tracking-tight md:text-5xl">{{ title }}</h1>
+  <div>{{ caller() }}</div>
+</header>
+{%- endmacro %}
+
 {% macro word_row(w) -%}
 <li class="word-row grid grid-cols-[1fr_auto] content-between gap-1 p-2" data-lemma="{{ w.lemma_id }}" data-state="{{ 'hidden' if w.hidden else w.status.value }}" data-status="{{ w.status.value }}" data-hidden="{{ 'true' if w.hidden else 'false' }}">
   <span class="min-h-10 text-[40px] leading-none font-extrabold tracking-tighter" title="Rang de fréquence dans la langue">{{ w.rank or "" }}</span>

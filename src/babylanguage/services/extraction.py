@@ -2,14 +2,17 @@
 
 import asyncio
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import batched
+from math import ceil
 from pathlib import Path
 
-from sqlalchemy import bindparam, delete, func, select, update
+from sqlalchemy import bindparam, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from babylanguage.db import SessionLocal
 from babylanguage.languages import get_language
@@ -149,6 +152,62 @@ class ExtractionInProgress(Exception):
 
 class ExtractionInProgram(Exception):
     """A text read by the training program cannot be deleted until the program is stopped."""
+
+
+LIBRARY_PAGE_SIZE = 6
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryPage:
+    items: Sequence[Extraction]  # latest first
+    page: int  # from 1
+    pages: int
+
+
+async def library_page(
+    db: AsyncSession, profile: Profile, source: SourceType | None, query: str, page: int
+) -> LibraryPage:
+    """Extractions of a profile, optionally of one source or containing `query` (title, text,
+    file name). A page out of range gives the closest one."""
+    conditions = [Extraction.profile_id == profile.id]
+    if source:
+        conditions.append(Extraction.source_type == source)
+    if query := query.strip():
+        fields = (Extraction.title, Extraction.source_text, Extraction.file_name)
+        conditions.append(or_(*(f.icontains(query, autoescape=True) for f in fields)))
+    total = await db.scalar(select(func.count()).select_from(Extraction).where(*conditions)) or 0
+    pages = max(1, ceil(total / LIBRARY_PAGE_SIZE))
+    page = min(max(1, page), pages)
+    items = await db.scalars(
+        select(Extraction)
+        .options(defer(Extraction.segments))  # large, not displayed
+        .where(*conditions)
+        .order_by(Extraction.created_at.desc(), Extraction.id.desc())
+        .limit(LIBRARY_PAGE_SIZE)
+        .offset((page - 1) * LIBRARY_PAGE_SIZE)
+    )
+    return LibraryPage(items.all(), page, pages)
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryTotals:
+    texts: int
+    words: int  # distinct
+
+
+async def library_totals(db: AsyncSession, profile: Profile) -> LibraryTotals:
+    """What was successfully extracted in a profile."""
+    row = (
+        await db.execute(
+            select(
+                func.count(Extraction.id.distinct()),
+                func.count(ExtractionWord.lemma_id.distinct()),
+            )
+            .outerjoin(ExtractionWord, ExtractionWord.extraction_id == Extraction.id)
+            .where(Extraction.profile_id == profile.id, Extraction.status == ExtractionStatus.DONE)
+        )
+    ).one()
+    return LibraryTotals(*row)
 
 
 async def delete_extractions(db: AsyncSession, profile: Profile, ids: Iterable[int]) -> int:

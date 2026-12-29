@@ -17,11 +17,12 @@ from babylanguage.api.schemas import ProfileIn, RegisterIn
 from babylanguage.config import get_settings
 from babylanguage.db import SessionDep
 from babylanguage.languages import LANGUAGES
-from babylanguage.models import Account, Extraction, Profile, WordStatus
+from babylanguage.models import Account, Extraction, Profile, SourceType, WordStatus
 from babylanguage.security import COOKIE_NAME, OptionalAccount, create_token
 from babylanguage.services import planning, vocabulary
 from babylanguage.services import program as programs
 from babylanguage.services.common import get_owned_profile, today_for
+from babylanguage.services.extraction import library_page, library_totals
 from babylanguage.training import (
     DURATION_DAYS,
     MAX_ATTEMPTS,
@@ -217,22 +218,42 @@ async def word_rows_partial(
 # --- Extraction --------------------------------------------------------------------------
 
 
+# Title and description of the extraction page: the first one is displayed to everybody, or
+# each account always gets the same one of the three during the A/B test.
+EXTRACT_INTROS = ("steps", "numbers", "example")
+
+
+def _extract_intro(account_id: int, preview: str) -> str:
+    if preview in EXTRACT_INTROS:
+        return preview
+    if get_settings().extract_intro_ab_test:
+        return EXTRACT_INTROS[account_id % len(EXTRACT_INTROS)]
+    return EXTRACT_INTROS[0]
+
+
 @router.get("/extract")
-async def extract_page(request: Request, db: SessionDep, profile: WebProfile, error: str = ""):
-    history = (
-        await db.scalars(
-            select(Extraction)
-            .where(Extraction.profile_id == profile.id)
-            .order_by(Extraction.created_at.desc())
-            .limit(20)
-        )
-    ).all()
+async def extract_page(
+    request: Request,
+    db: SessionDep,
+    profile: WebProfile,
+    error: str = "",
+    source: str = "",
+    q: str = "",
+    page: int = 1,
+    intro: str = "",  # preview of a variant
+):
+    intro = _extract_intro(profile.account_id, intro)
+    source_type = SourceType(source) if source in {s.value for s in SourceType} else None
     return render(
         request,
         "extract.html",
         nav="extract",
         profile=profile,
-        history=history,
+        library=await library_page(db, profile, source_type, q, page),
+        intro=intro,
+        totals=await library_totals(db, profile) if intro == "numbers" else None,
+        source=source_type or "",
+        q=q,
         max_images=extraction_api.MAX_IMAGES,
         error=error,
     )

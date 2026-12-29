@@ -22,6 +22,7 @@ services:
       BL_WHISPER_MODEL: ${BL_WHISPER_MODEL:-small}
       # HTTP proxy for YouTube (it blocks most hosting providers). Empty = direct connection.
       BL_YOUTUBE_PROXY: ${BL_YOUTUBE_PROXY:-}
+      BL_EXTRACT_INTRO_AB_TEST: ${BL_EXTRACT_INTRO_AB_TEST:-false}
       # Browser origins allowed to call the API from another origin, JSON list. Empty = no CORS.
       BL_CORS_ORIGINS: ${BL_CORS_ORIGINS:-[]}
     volumes:

@@ -1,10 +1,8 @@
 {% extends "base.html" %}
-{% from "macros.html" import word_list, icon %}
+{% from "macros.html" import icon, page_header, word_list %}
 {% block title %}Vocabulaire · BabyLanguage{% endblock %}
 {% block content %}
-<header class="mb-8 grid gap-4 md:grid-cols-2 md:items-center md:gap-8">
-  <h1 class="text-4xl leading-none font-extrabold tracking-tight md:text-5xl">Du plus au moins fréquent</h1>
-  <div>
+{% call page_header("Du plus au moins fréquent") %}
     <p class="text-sm text-neutral-400">Chaque bloc donne le rang du mot, sa {{ "lecture, sa " if profile.source_lang == "ja" }}traduction et vos rencontres. Sa couleur indique où vous en êtes.</p>
     <ul class="mt-1 -mb-2 -ml-1 flex flex-wrap gap-x-2 text-sm text-neutral-300" aria-label="Couleurs">
       {% for label, colour, meaning in [
@@ -21,8 +19,7 @@
       <p class="font-medium"></p>
       <p class="text-neutral-400"></p>
     </div>
-  </div>
-</header>
+{% endcall %}
 {% if coverage.total %}
 {% set c = coverage %}
 <section id="coverage" class="mb-4" aria-label="États des {{ c.total }} mots les plus fréquents">

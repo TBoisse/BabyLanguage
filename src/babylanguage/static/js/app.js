@@ -182,42 +182,56 @@ function watchWordList() {
 if (vocabulary) watchWordList();
 
 const SEARCH_DELAY = 350; // ms without typing before searching (debounce)
-const filters = document.getElementById("word-filters");
-if (filters && vocabulary) {
+
+/** Runs `search` when a filter form changes, instead of reloading the page. */
+function onFilter(form, search) {
   let timer;
-  let request = null;
-  // The list is replaced in place: reloading the page would interrupt the typing.
-  const search = async () => {
+  const run = () => { clearTimeout(timer); search(); };
+  form.addEventListener("input", (event) => {
     clearTimeout(timer);
+    timer = setTimeout(run, event.target.type === "radio" ? 0 : SEARCH_DELAY);
+  });
+  form.addEventListener("submit", (event) => { // Enter: no need to wait
+    event.preventDefault();
+    run();
+  });
+}
+
+const filterParams = (form) => new URLSearchParams([...new FormData(form)].filter(([, value]) => value));
+
+/** Replaces the content of `element` by the one it has in this page with other parameters:
+    what is being typed elsewhere is kept. `done` is called once it is replaced. */
+function partLoader(element, done) {
+  let request = null;
+  return async (params) => {
     request?.abort(); // only the last search matters
     const current = request = new AbortController();
-    const params = new URLSearchParams([...new FormData(filters)].filter(([, value]) => value));
     const url = `${window.location.pathname}${params.size ? `?${params}` : ""}`;
     try {
       const response = await fetch(url, { signal: current.signal });
       if (!response.ok) throw new Error();
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
-      const found = page.getElementById("vocabulary");
+      const found = page.getElementById(element.id);
       if (!found) { window.location.href = url; return; } // signed out
-      closeMenu();
-      Object.assign(vocabulary.dataset, found.dataset);
-      vocabulary.replaceChildren(...found.childNodes);
+      Object.assign(element.dataset, found.dataset);
+      element.replaceChildren(...found.childNodes);
       window.history.replaceState(null, "", url);
-      const hidden = vocabulary.getBoundingClientRect().top - filters.getBoundingClientRect().bottom;
-      if (hidden < 0) window.scrollBy(0, hidden - 16); // back to the first results
-      watchWordList();
+      done();
     } catch (error) {
       if (error.name !== "AbortError") toast("Recherche impossible");
     }
   };
-  filters.addEventListener("input", (event) => {
-    clearTimeout(timer);
-    timer = setTimeout(search, event.target.type === "radio" ? 0 : SEARCH_DELAY);
+}
+
+const filters = document.getElementById("word-filters");
+if (filters && vocabulary) {
+  const load = partLoader(vocabulary, () => {
+    closeMenu();
+    const hidden = vocabulary.getBoundingClientRect().top - filters.getBoundingClientRect().bottom;
+    if (hidden < 0) window.scrollBy(0, hidden - 16); // back to the first results
+    watchWordList();
   });
-  filters.addEventListener("submit", (event) => { // Enter: no need to wait
-    event.preventDefault();
-    search();
-  });
+  onFilter(filters, () => load(filterParams(filters)));
 }
 
 // Meaning of the colours: shown on hover or keyboard focus, on tap with a touch screen.
@@ -373,35 +387,51 @@ if (imagesForm) {
   });
 }
 
-// Extraction history: multiple selection, then deletion (inline confirmation).
+// Library of extractions: filters, pages, multiple selection then deletion (inline confirmation).
+// Its content is replaced by the filters and pages: elements are looked up when needed.
 const historyForm = document.getElementById("history");
 if (historyForm) {
-  const boxes = [...historyForm.querySelectorAll("input[name=ids]")];
-  const start = historyForm.querySelector("[data-select-start]");
-  const cancel = historyForm.querySelector("[data-select-cancel]");
-  const remove = historyForm.querySelector("[data-select-delete]");
+  const boxes = () => [...historyForm.querySelectorAll("input[name=ids]")];
+  const find = (name) => historyForm.querySelector(`[data-select-${name}]`);
   let selecting = false;
   const refresh = () => {
-    const n = boxes.filter((b) => b.checked).length;
+    const n = boxes().filter((b) => b.checked).length;
+    const remove = find("delete");
     remove.disabled = n === 0;
     if (remove.dataset.armed !== "true") remove.textContent = n ? `Supprimer (${n})` : "Supprimer";
   };
   const setSelecting = (on) => {
     selecting = on;
-    for (const box of boxes) {
+    for (const box of boxes()) {
       box.classList.toggle("hidden", !on);
       if (!on) box.checked = false;
     }
-    start.classList.toggle("hidden", on);
-    cancel.classList.toggle("hidden", !on);
-    remove.classList.toggle("hidden", !on);
+    find("start").classList.toggle("hidden", on);
+    find("cancel").classList.toggle("hidden", !on);
+    find("delete").classList.toggle("hidden", !on);
     refresh();
   };
-  start?.addEventListener("click", () => setSelecting(true));
-  cancel?.addEventListener("click", () => setSelecting(false));
+
+  let arrow = null; // page link followed, focused again once the page is turned
+  const load = partLoader(historyForm, () => {
+    selecting = false;
+    if (arrow) (historyForm.querySelector(`[data-page="${arrow}"]`) ?? historyForm.querySelector("[data-page]"))?.focus({ preventScroll: true });
+    arrow = null;
+  });
+  const libraryFilters = document.getElementById("library-filters");
+  if (libraryFilters) onFilter(libraryFilters, () => { arrow = null; load(filterParams(libraryFilters)); });
+
   historyForm.addEventListener("change", refresh);
-  // While selecting, a click on a row toggles it instead of opening the extraction.
   historyForm.addEventListener("click", (event) => {
+    if (event.target.closest("[data-select-start]")) setSelecting(true);
+    if (event.target.closest("[data-select-cancel]")) setSelecting(false);
+    const page = event.target.closest("[data-page]");
+    if (page && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      arrow = page.dataset.page;
+      load(new URL(page.href).searchParams);
+    }
+    // While selecting, a click on a row toggles it instead of opening the extraction.
     const link = event.target.closest("li a");
     if (!selecting || !link) return;
     event.preventDefault();
