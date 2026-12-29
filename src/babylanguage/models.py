@@ -320,21 +320,6 @@ class ProgramItem(Base):
     listens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
-class ProgramBlank(Base):
-    """Word to find in a sentence (writing), with its base form for the hint."""
-
-    __tablename__ = "program_blanks"
-
-    item_id: Mapped[int] = mapped_column(
-        ForeignKey("program_items.id", ondelete="CASCADE"), primary_key=True
-    )
-    start: Mapped[int] = mapped_column(Integer, primary_key=True)  # offsets in the sentence
-    end: Mapped[int] = mapped_column(Integer)
-    lemma_id: Mapped[int | None] = mapped_column(
-        ForeignKey("lemmas.id", ondelete="SET NULL"), index=True
-    )
-
-
 class ProgramPass(Base):
     """One time an item was gone through (`number`: 1 = first time)."""
 

@@ -32,10 +32,16 @@
       <button type="button" id="speak" data-sentence="{{ item.sentence }}" data-left="{{ listens_left }}" class="btn-ghost py-3" {{ 'disabled' if not listens_left }}>Écouter ({{ listens_left }})</button>
       <input name="answer" required lang="{{ lang }}" maxlength="1000" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Phrase entendue" placeholder="Écrire la phrase entendue">
       {% else %}
-      <p lang="{{ lang }}" class="text-2xl leading-loose">{% set ns = namespace(position=0) %}{% for blank in blanks %}{{ item.sentence[ns.position:blank.start] }}<input name="answer" required maxlength="100" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Mot manquant {{ loop.index }}" class="mx-1 w-32 px-2 py-0.5">{% set ns.position = blank.end %}{% endfor %}{{ item.sentence[ns.position:] }}</p>
-      {% if translations | select | list %}<p class="text-neutral-400">{% for translation in translations %}{{ translation or "—" }}{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
+      <div id="word-order" lang="{{ lang }}" class="flex flex-col gap-6 text-lg">
+        <div role="group" aria-label="Phrase" class="flex flex-wrap gap-2">
+          {% for _ in words %}<div data-slot class="flex h-11 min-w-16 border-b border-neutral-600"></div>{% endfor %}
+        </div>
+        <div id="word-bank" role="group" aria-label="Mots à placer" class="flex flex-wrap content-start gap-2">
+          {% for word in words %}<button type="button" data-word class="h-11 rounded-lg border border-line bg-surface px-3 hover:border-neutral-500">{{ word }}</button>{% endfor %}
+        </div>
+      </div>
       {% endif %}
-      <button id="check" class="btn-accent py-3">Vérifier</button>
+      <button id="check" class="btn-accent py-3" {{ "disabled" if kind == "writing" }}>Vérifier</button>
     </form>
     {% endif %}
 

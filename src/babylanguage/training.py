@@ -15,9 +15,7 @@ from math import ceil
 DURATION_DAYS = 30
 MIN_SENTENCE_WORDS = 5
 MAX_SENTENCE_WORDS = 12
-MIN_BLANKS = 2  # words to find in a sentence (writing)
-MAX_BLANKS = 3
-LONG_SENTENCE_WORDS = 9  # from this length on, MAX_BLANKS words are blanked
+MIN_TILES = 4  # words to put in order (writing); Japanese ones may group several tokens
 MAX_ATTEMPTS = 3  # answers per pass; after the last one the solution is shown
 MAX_LISTENS = 3  # times a sentence can be played per pass
 
@@ -32,7 +30,7 @@ class ExerciseKind(StrEnum):
     READING = "reading"  # read a text
     LISTENING = "listening"  # hear a sentence, write it down
     SPEAKING = "speaking"  # read a sentence aloud
-    WRITING = "writing"  # fill in the blanks of a sentence
+    WRITING = "writing"  # put the words of a sentence in order
 
 
 SENTENCE_KINDS = (ExerciseKind.WRITING, ExerciseKind.LISTENING, ExerciseKind.SPEAKING)
@@ -68,11 +66,6 @@ TARGETS = {
         ExerciseKind.WRITING: Target(items=60, per_day=20),
     },
 }
-
-
-def blank_count(words: int) -> int:
-    """Words to find in a sentence of `words` words."""
-    return MAX_BLANKS if words >= LONG_SENTENCE_WORDS else MIN_BLANKS
 
 
 def last_day(started_on: date) -> date:

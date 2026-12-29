@@ -4,15 +4,16 @@ from itertools import pairwise
 import pytest
 
 from babylanguage.nlp.exercises import (
-    Gap,
     Sentence,
     correct,
-    correct_blanks,
+    correct_order,
     masked,
     pick_sentences,
+    shuffled,
+    split_tiles,
     word_count,
 )
-from babylanguage.services.program import ProgramError, draw_blanks, draw_sentences
+from babylanguage.services.program import ProgramError, draw_sentences
 from babylanguage.training import (
     DURATION_DAYS,
     TARGETS,
@@ -67,16 +68,15 @@ def _annotate(text: str, *words: str) -> list:
     return [*segments, [text[position:], None]]
 
 
-def test_pick_sentences_length_and_gaps():
+def test_pick_sentences_length():
     text = (
         "Muy corta. — El perro  come\u00a0en la cocina. Una frase demasiado larga que sigue y "
         "sigue y sigue sin parar nunca jamás. ¿Dónde está mi casa nueva?"
     )
     found = pick_sentences(_annotate(text, "corta", "perro", "come", "frase", "casa"), "es")
     assert [s.text for s in found] == ["El perro come en la cocina.", "¿Dónde está mi casa nueva?"]
-    first, second = found
-    assert [first.text[g.start : g.end] for g in first.gaps] == ["perro", "come"]
-    assert [(second.text[g.start : g.end], g.lemma_id) for g in second.gaps] == [("casa", 5)]
+    assert [s.tiles for s in found] == [6, 5]
+    assert all(s.orderable for s in found)
 
 
 @pytest.mark.parametrize(
@@ -103,7 +103,7 @@ def test_word_count():
 
 
 def _sentences(prefix: str, n: int) -> list[Sentence]:
-    return [Sentence(f"{prefix}{i}", (Gap(0, 1, i),), 5) for i in range(n)]
+    return [Sentence(f"{prefix}{i}", 5) for i in range(n)]
 
 
 def test_draw_is_even_and_without_repetition():
@@ -120,29 +120,42 @@ def test_draw_from_a_small_corpus():
 
 
 @pytest.mark.parametrize(
-    ("words", "gaps", "blanks"), [(5, 4, 2), (8, 4, 2), (9, 4, 3), (12, 5, 3), (12, 2, 2)]
+    ("code", "sentence", "words"),
+    [
+        ("es", "¿Dónde está mi casa, Ana?", ["dónde", "está", "mi", "casa", "Ana"]),
+        ("fr", "L'homme — là-bas — dort.", ["l'homme", "là-bas", "dort"]),
+        ("it", "Vorrei un po' di pane.", ["vorrei", "un", "po'", "di", "pane"]),
+        ("en", "I'm here and I wait.", ["I'm", "here", "and", "I", "wait"]),
+        ("ja", "私は、パンを食べました。", ["私", "は", "パン", "を", "食べました"]),
+    ],
 )
-def test_blanks_depend_on_the_length(words, gaps, blanks):
-    sentence = Sentence("x" * gaps, tuple(Gap(i, i + 1, i) for i in range(gaps)), words)
-    assert sentence.fillable
-    drawn = [gap.start for gap in draw_blanks(sentence)]
-    assert len(set(drawn)) == blanks
-    assert drawn == sorted(drawn)
+def test_split_tiles(code, sentence, words):
+    tiles = split_tiles(sentence, code)
+    assert [t.text for t in tiles] == words
+    assert [sentence[t.start : t.end].casefold() for t in tiles] == [w.casefold() for w in words]
+    assert correct_order(sentence, words, code)[0].correct
 
 
-def test_correct_blanks():
+def test_shuffled_is_never_the_solution():
+    tiles = split_tiles("Il dort ici.", "fr")
+    results = [shuffled(tiles) for _ in range(100)]
+    assert ["il", "dort", "ici"] not in results
+    assert all(sorted(r) == ["dort", "ici", "il"] for r in results)
+
+
+def test_correct_order():
     sentence = "Le chien mange une pomme."
-    blanks = [(3, 8), (9, 14)]
-    result, found = correct_blanks(sentence, blanks, ["Chien", "manges"], "fr")
-    assert found == [True, False] and not result.correct
-    assert result.pieces == [
-        ("Le ", None),
-        ("chien", True),
-        (" ", None),
-        ("mange", False),
-        (" une pomme.", None),
-    ]
-    assert correct_blanks(sentence, blanks, ["chien", "mange"], "fr")[0].correct
+    result, placed = correct_order(sentence, ["le", "mange", "chien", "une", "pomme"], "fr")
+    assert placed == [True, False, False, True, True] and not result.correct
+    assert "".join(text for text, _ in result.pieces) == sentence
+    assert [ok for _, ok in result.pieces if ok is not None] == placed
+    with pytest.raises(ValueError):
+        correct_order(sentence, ["le", "chien"], "fr")
+
+
+def test_identical_words_are_interchangeable():
+    words = ["le", "chat", "et", "le", "chien"]
+    assert correct_order("Le chat et le chien.", words, "fr")[0].correct
 
 
 def test_correct_ignores_case_and_punctuation():

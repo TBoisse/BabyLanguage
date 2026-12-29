@@ -526,7 +526,10 @@ if (exercise && profileId) {
   const record = document.getElementById("record");
   const speak = document.getElementById("speak");
   const form = document.getElementById("answer-form");
-  const inputs = [...(form?.querySelectorAll("input[name=answer]") ?? [])];
+  const input = form?.querySelector("input[name=answer]"); // dictation
+  const wordOrder = document.getElementById("word-order"); // writing
+  const slots = [...(wordOrder?.querySelectorAll("[data-slot]") ?? [])];
+  const placedWords = () => slots.map((slot) => slot.firstElementChild).filter(Boolean);
   const continueTraining = () => window.location.replace(`/learn/${kind}`);
   const fail = (error) => {
     // Pass already over (other tab, "back" button): go on with the next exercise.
@@ -535,7 +538,7 @@ if (exercise && profileId) {
   };
 
   // The server gives the solution once the pass is over: right answer or no attempt left.
-  const showCorrection = ({ correct, attempts_left: left, pieces, blanks = [], transcript }) => {
+  const showCorrection = ({ correct, attempts_left: left, pieces, placed = [], transcript }) => {
     const verdict = document.getElementById("correction-verdict");
     verdict.textContent = correct ? "Correct"
       : left ? `À revoir, encore ${left} essai${left > 1 ? "s" : ""}` : "Solution";
@@ -548,18 +551,14 @@ if (exercise && profileId) {
     }));
     document.getElementById("correction-heard").textContent =
       transcript === undefined || correct ? "" : `Entendu : ${transcript || "rien"}`;
-    blanks.forEach((ok, i) => {
-      inputs[i].classList.toggle("text-accent", ok);
-      inputs[i].classList.toggle("text-red-400", !ok);
-      inputs[i].setAttribute("aria-invalid", String(!ok));
-    });
+    placedWords().forEach((word, i) => word.classList.add(placed[i] ? "text-accent" : "text-red-400"));
     if (left) {
-      const wrong = inputs[Math.max(0, blanks.indexOf(false))]; // none when speaking
-      wrong?.focus();
-      wrong?.select();
+      input?.focus();
+      input?.select();
       return;
     }
-    for (const input of inputs) input.disabled = true;
+    if (input) input.disabled = true;
+    wordOrder?.classList.add("hidden"); // the solution is shown underneath
     for (const button of [record, speak, document.getElementById("check")]) button?.classList.add("hidden");
     next.classList.remove("hidden");
     next.focus();
@@ -578,20 +577,45 @@ if (exercise && profileId) {
     }
   });
 
+  let busy = false; // answer being corrected
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (busy) return;
+    busy = true;
     const button = document.getElementById("check");
     button.disabled = true;
     try {
-      const answers = inputs.map((input) => input.value);
+      const answers = input ? [input.value] : placedWords().map((word) => word.textContent);
       showCorrection(await api(`${path}/check`, { method: "POST", body: JSON.stringify({ answers, number: Number(number) }) }));
     } catch (error) {
       fail(error);
     } finally {
+      busy = false;
       button.disabled = false;
     }
   });
-  if (kind === "writing") inputs[0].focus();
+
+  // Writing: a tapped word goes to the first free place, a placed one goes back to the bank.
+  if (wordOrder) {
+    const bank = document.getElementById("word-bank");
+    const button = document.getElementById("check");
+    const words = [...bank.children];
+    bank.style.minHeight = `${bank.offsetHeight}px`; // the button does not move
+    for (const word of words) {
+      word.addEventListener("click", () => {
+        if (busy) return;
+        word.classList.remove("text-accent", "text-red-400");
+        if (word.parentElement === bank) {
+          slots.find((slot) => !slot.firstElementChild).append(word);
+        } else {
+          const following = words.slice(words.indexOf(word) + 1);
+          bank.insertBefore(word, following.find((w) => w.parentElement === bank) ?? null);
+        }
+        button.disabled = bank.childElementCount > 0;
+        (bank.firstElementChild ?? button).focus();
+      });
+    }
+  }
 
   // Listening: voice of the browser, nothing to generate or store on the server.
   if (speak) {
@@ -620,7 +644,7 @@ if (exercise && profileId) {
         if (!["canceled", "interrupted"].includes(e.error)) toast("Lecture impossible");
       });
       synthesis.speak(utterance);
-      inputs[0].focus();
+      input.focus();
     });
   }
 

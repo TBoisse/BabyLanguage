@@ -1,5 +1,6 @@
 """Sentences of the training program: picking them in annotated texts, correcting answers."""
 
+import random
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -8,10 +9,12 @@ from difflib import SequenceMatcher
 from babylanguage.nlp import japanese
 from babylanguage.nlp.detection import sentences
 from babylanguage.nlp.normalize import normalize
-from babylanguage.training import MAX_SENTENCE_WORDS, MIN_BLANKS, MIN_SENTENCE_WORDS
+from babylanguage.training import MAX_SENTENCE_WORDS, MIN_SENTENCE_WORDS, MIN_TILES
 
 _MAX_CHARS = 150  # cheap filter before counting words
 _WORD = re.compile(r"\w+")
+# A word without the punctuation around it; a final apostrophe is part of it ("un po'").
+_TILE = re.compile(r"\w(?:.*\w)?['’]?")
 _SPACES = re.compile(r"\s+")
 # Not dictation material: sound descriptions, song marks, links, and digits (they can be
 # written in several ways).
@@ -20,24 +23,23 @@ _LEADING_MARKS = re.compile(r"[\s\-–—―•*>]+")  # dialogue dashes, bullet
 
 
 @dataclass(frozen=True, slots=True)
-class Gap:
-    """Vocabulary word of a sentence that can be blanked."""
+class Tile:
+    """Word of a sentence to put in order (offsets in the sentence, without punctuation)."""
 
     start: int
     end: int
-    lemma_id: int
+    text: str  # as shown
 
 
 @dataclass(frozen=True, slots=True)
 class Sentence:
     text: str
-    gaps: tuple[Gap, ...]
-    words: int
+    tiles: int
 
     @property
-    def fillable(self) -> bool:
-        """Enough vocabulary words for a fill-in-the-blanks exercise."""
-        return len(self.gaps) >= MIN_BLANKS
+    def orderable(self) -> bool:
+        """Enough words for a word order exercise."""
+        return self.tiles >= MIN_TILES
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,22 +66,50 @@ def word_count(sentence: str, code: str) -> int:
     return sum(any(c.isalpha() for c in part) for part in parts)
 
 
+def split_tiles(sentence: str, code: str) -> list[Tile]:
+    """Words to put in order. Japanese: a verb or adjective with its auxiliaries is one word
+    (食べました). The first word loses its capital, which would give its place away."""
+    if code == "ja":
+        parts = [unit.text for unit in japanese.units(sentence)]
+    else:
+        parts = re.split(r"(\s+)", sentence)
+    tiles: list[Tile] = []
+    position = 0
+    for part in parts:
+        if found := _TILE.search(part):
+            text = found.group()
+            if not tiles and not (code == "en" and re.match(r"I\b", text)):
+                text = text[0].lower() + text[1:]
+            tiles.append(Tile(position + found.start(), position + found.end(), text))
+        position += len(part)
+    return tiles
+
+
+def shuffled(tiles: list[Tile]) -> list[str]:
+    """Words in a random order, never the right one."""
+    words = [tile.text for tile in tiles]
+    result = words[:]
+    while result == words and len(set(words)) > 1:
+        random.shuffle(result)
+    return result
+
+
 def pick_sentences(segments: list, code: str) -> list[Sentence]:
     """Sentences of an annotated text ([[text, lemma_id | None], …]) usable as exercises:
     right length, distinct, with at least one vocabulary word (passages in another language
     have none)."""
     text = "".join(segment for segment, _ in segments)
-    words: list[Gap] = []
+    words: list[tuple[int, int]] = []  # offsets
     position = 0
     for segment, lemma_id in segments:
         if lemma_id is not None:
-            words.append(Gap(position, position + len(segment), lemma_id))
+            words.append((position, position + len(segment)))
         position += len(segment)
 
     found: dict[str, Sentence] = {}
     first = 0  # first word not before the current sentence
     for start, end in sentences(text):
-        while first < len(words) and words[first].start < start:
+        while first < len(words) and words[first][0] < start:
             first += 1
         if marks := _LEADING_MARKS.match(text, start, end):
             start = marks.end()
@@ -87,22 +117,14 @@ def pick_sentences(segments: list, code: str) -> list[Sentence]:
         end = start + len(raw)
         if len(raw) > _MAX_CHARS or _UNSUITABLE.search(raw):
             continue
-        gaps = []
-        for word in words[first:]:
-            if word.start >= end:
-                break
-            if word.start >= start and word.end <= end:
-                # Offsets in the sentence once its whitespace is collapsed.
-                left = len(_SPACES.sub(" ", raw[: word.start - start]))
-                size = len(_SPACES.sub(" ", text[word.start : word.end]))
-                gaps.append(Gap(left, left + size, word.lemma_id))
-        if not gaps:
+        # Words are in order: only the first one of the sentence matters.
+        if first == len(words) or words[first][1] > end:
             continue
         length = word_count(raw, code)
         if not MIN_SENTENCE_WORDS <= length <= MAX_SENTENCE_WORDS:
             continue
         sentence = _SPACES.sub(" ", raw)
-        found.setdefault(sentence.casefold(), Sentence(sentence, tuple(gaps), length))
+        found.setdefault(sentence.casefold(), Sentence(sentence, len(split_tiles(sentence, code))))
     return list(found.values())
 
 
@@ -155,20 +177,20 @@ def correct(expected: str, answer: str, code: str) -> Correction:
     return Correction(keys == given, pieces)
 
 
-def correct_blanks(
-    sentence: str, blanks: list[tuple[int, int]], answers: list[str], code: str
-) -> tuple[Correction, list[bool]]:
-    """Correction of the whole sentence, and whether each blank (offsets, in order) is right."""
+def correct_order(sentence: str, answer: list[str], code: str) -> tuple[Correction, list[bool]]:
+    """Correction of the whole sentence, and whether each word of the answer is at its place.
+    Identical words are interchangeable."""
+    tiles = split_tiles(sentence, code)
+    placed = [
+        tile.text.casefold() == word.casefold() for tile, word in zip(tiles, answer, strict=True)
+    ]
     pieces: list[tuple[str, bool | None]] = []
-    found = []
     position = 0
-    for (start, end), answer in zip(blanks, answers, strict=True):
-        if start > position:
-            pieces.append((sentence[position:start], None))
-        result = correct(sentence[start:end], answer, code)
-        pieces += result.pieces
-        found.append(result.correct)
-        position = end
+    for tile, ok in zip(tiles, placed, strict=True):
+        if tile.start > position:
+            pieces.append((sentence[position : tile.start], None))
+        pieces.append((sentence[tile.start : tile.end], ok))
+        position = tile.end
     if position < len(sentence):
         pieces.append((sentence[position:], None))
-    return Correction(all(found), pieces), found
+    return Correction(all(placed), pieces), placed

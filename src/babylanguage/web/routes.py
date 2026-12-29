@@ -1,5 +1,6 @@
 """HTML pages (Jinja2). Interactive actions go through the JSON API (auth cookie)."""
 
+import asyncio
 from pathlib import Path
 from typing import Annotated
 
@@ -12,12 +13,13 @@ from sqlalchemy import select
 from babylanguage.api import extraction as extraction_api
 from babylanguage.api.auth import authenticate, register_account
 from babylanguage.api.profiles import create_profile
-from babylanguage.api.program import LEVEL_LABELS, PART_LABELS, blank_hints
+from babylanguage.api.program import LEVEL_LABELS, PART_LABELS
 from babylanguage.api.schemas import ProfileIn, RegisterIn
 from babylanguage.config import get_settings
 from babylanguage.db import SessionDep
 from babylanguage.languages import LANGUAGES
 from babylanguage.models import Account, Extraction, Profile, WordStatus
+from babylanguage.nlp.exercises import shuffled, split_tiles
 from babylanguage.security import COOKIE_NAME, OptionalAccount, create_token
 from babylanguage.services import planning, vocabulary
 from babylanguage.services import program as programs
@@ -423,8 +425,8 @@ async def exercise_page(
             "by_id": {w.lemma_id: w for w in detail["words"]},
         }
     elif kind == ExerciseKind.WRITING:
-        blanks = await programs.get_blanks(db, item)
-        context = {"blanks": blanks, "translations": await blank_hints(db, profile, blanks)}
+        tiles = await asyncio.to_thread(split_tiles, item.sentence, profile.source_lang)
+        context = {"words": shuffled(tiles)}
     return render(
         request,
         "exercise.html",

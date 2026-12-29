@@ -48,7 +48,7 @@
           <input type="radio" name="level" value="{{ key }}" data-count="{{ target.reading.items }}" class="mt-1 size-4 shrink-0 p-0 accent-accent" {{ "checked" if key == level }} {{ "disabled" if missing }}>
           <span class="min-w-0 flex-1">
             <span class="block">{{ label }}</span>
-            <span class="block text-sm {{ 'text-neutral-500' if missing else 'text-neutral-400' }}">Par jour : {{ target.reading.per_day }} texte{{ "s" if target.reading.per_day > 1 }} à lire, {{ target.listening.per_day }} phrases à écouter, {{ target.speaking.per_day }} à dire, {{ target.writing.per_day }} à compléter</span>
+            <span class="block text-sm {{ 'text-neutral-500' if missing else 'text-neutral-400' }}">Par jour : {{ target.reading.per_day }} texte{{ "s" if target.reading.per_day > 1 }} à lire, {{ target.listening.per_day }} phrases à écouter, {{ target.speaking.per_day }} à dire, {{ target.writing.per_day }} à reconstituer</span>
           </span>
           <span class="shrink-0 text-sm tabular-nums">{{ target.reading.items }} textes</span>
         </label>

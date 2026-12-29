@@ -1,6 +1,5 @@
 """Vocabulary list of a profile and word state changes."""
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import batched
@@ -135,13 +134,6 @@ async def extraction_words(
         .limit(limit)
     )
     return [_to_row(r, r[8]) for r in (await db.execute(stmt)).all()]
-
-
-async def get_words(
-    db: AsyncSession, profile: Profile, lemma_ids: Iterable[int]
-) -> dict[int, WordRow]:
-    rows = await db.execute(_rows_query(profile).where(Lemma.id.in_(list(lemma_ids))))
-    return {r[0]: _to_row(r) for r in rows}
 
 
 async def get_word(db: AsyncSession, profile: Profile, lemma_id: int) -> WordRow | None:

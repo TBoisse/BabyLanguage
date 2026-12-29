@@ -16,12 +16,18 @@ from babylanguage.api.schemas import (
     TrainingOut,
 )
 from babylanguage.db import SessionDep
-from babylanguage.models import Account, Extraction, Profile, ProgramBlank, ProgramItem
-from babylanguage.nlp.exercises import Correction, correct, correct_blanks, masked
+from babylanguage.models import Account, Extraction, Profile, ProgramItem
+from babylanguage.nlp.exercises import (
+    Correction,
+    correct,
+    correct_order,
+    masked,
+    shuffled,
+    split_tiles,
+)
 from babylanguage.nlp.media import MediaError, transcribe_speech
 from babylanguage.security import CurrentAccount
 from babylanguage.services import program as programs
-from babylanguage.services import vocabulary
 from babylanguage.services.common import get_owned_profile, today_for
 from babylanguage.training import (
     DURATION_DAYS,
@@ -52,14 +58,6 @@ LEVEL_LABELS = {
 router = APIRouter(prefix="/profiles/{profile_id}/program", tags=["program"])
 
 _MAX_SPEECH_BYTES = 10 * 1024 * 1024
-
-
-async def blank_hints(
-    db: SessionDep, profile: Profile, blanks: list[ProgramBlank]
-) -> list[str | None]:
-    """Translation of each word to find."""
-    words = await vocabulary.get_words(db, profile, [b.lemma_id for b in blanks if b.lemma_id])
-    return [w.translation if (w := words.get(b.lemma_id)) else None for b in blanks]
 
 
 async def _training(db: SessionDep, account: Account, profile: Profile) -> dict:
@@ -146,14 +144,12 @@ async def get_exercise(
         return result | {"extraction_id": extraction.id, "title": extraction.display_title}
     if kind != ExerciseKind.WRITING:
         return result | {"sentence": item.sentence}
-    # The solution is not sent: only the text around the blanks.
-    blanks = await programs.get_blanks(db, item)
-    starts = [0, *(b.end for b in blanks)]
-    ends = [*(b.start for b in blanks), len(item.sentence)]
-    return result | {
-        "parts": [item.sentence[a:b] for a, b in zip(starts, ends, strict=True)],
-        "hints": await blank_hints(db, profile, blanks),
-    }
+    # The solution is not sent: only its words, in another order.
+    tiles = await asyncio.to_thread(split_tiles, item.sentence, profile.source_lang)
+    words = shuffled(tiles)
+    # `parts` and `hints`: apps that only know the former exercise (blanks to fill) show the
+    # words above a single field, in which the sentence is typed.
+    return result | {"words": words, "parts": ["", ""], "hints": words}
 
 
 async def _owned_item(
@@ -168,6 +164,10 @@ async def _owned_item(
 
 def _already_done() -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, "Exercice déjà fait")
+
+
+def _incomplete() -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Réponse incomplète")
 
 
 async def _correction(
@@ -189,22 +189,24 @@ async def _correction(
 async def check(
     profile_id: int, item_id: int, data: CheckIn, db: SessionDep, account: CurrentAccount
 ):
-    """Corrects a dictation or filled blanks."""
+    """Corrects a dictation or words put in order."""
     profile, item = await _owned_item(db, account, profile_id, item_id)
     if item.kind not in (ExerciseKind.LISTENING, ExerciseKind.WRITING):
         raise HTTPException(status.HTTP_409_CONFLICT, "Exercice sans réponse écrite")
     code = profile.source_lang
-    blanks = [(b.start, b.end) for b in await programs.get_blanks(db, item)]
-    if len(data.answers) != (len(blanks) or 1):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Réponse incomplète")
-    if blanks:
-        result, found = await asyncio.to_thread(
-            correct_blanks, item.sentence, blanks, data.answers, code
-        )
-    else:
+    placed: list[bool] = []
+    if len(data.answers) == 1:  # typed sentence: dictation, or writing in the former apps
         result = await asyncio.to_thread(correct, item.sentence, data.answers[0], code)
-        found = []
-    return {**await _correction(db, account, item, data.number, result), "blanks": found}
+    elif item.kind == ExerciseKind.WRITING:
+        try:
+            result, placed = await asyncio.to_thread(
+                correct_order, item.sentence, data.answers, code
+            )
+        except ValueError:  # not as many words as in the sentence
+            raise _incomplete() from None
+    else:
+        raise _incomplete()
+    return {**await _correction(db, account, item, data.number, result), "placed": placed}
 
 
 @router.post("/items/{item_id}/speech", response_model=SpeechOut)

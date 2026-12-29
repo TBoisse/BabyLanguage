@@ -17,11 +17,10 @@ from babylanguage.models import (
     ExtractionStatus,
     Profile,
     Program,
-    ProgramBlank,
     ProgramItem,
     ProgramPass,
 )
-from babylanguage.nlp.exercises import Gap, Sentence, pick_sentences
+from babylanguage.nlp.exercises import Sentence, pick_sentences
 from babylanguage.services import learning
 from babylanguage.training import (
     MAX_ATTEMPTS,
@@ -30,7 +29,6 @@ from babylanguage.training import (
     TARGETS,
     ExerciseKind,
     Level,
-    blank_count,
     daily_quota,
 )
 
@@ -115,7 +113,7 @@ async def candidates(db: AsyncSession, profile: Profile) -> list[Candidate]:
                 e.id,
                 e.display_title,
                 e.word_count,
-                sum(s.fillable for s in pick_sentences(e.segments or [], profile.source_lang)),
+                sum(s.orderable for s in pick_sentences(e.segments or [], profile.source_lang)),
             )
             for e in texts
         ]
@@ -137,12 +135,6 @@ def draw_sentences(per_text: list[list[Sentence]], count: int) -> list[Sentence]
     return pool[:count]
 
 
-def draw_blanks(sentence: Sentence) -> list[Gap]:
-    """Words to find in a sentence, in order."""
-    count = min(blank_count(sentence.words), len(sentence.gaps))
-    return sorted(random.sample(sentence.gaps, count), key=lambda gap: gap.start)
-
-
 async def create_program(
     db: AsyncSession, profile: Profile, level: Level, extraction_ids: Iterable[int], today: date
 ) -> Program:
@@ -159,10 +151,10 @@ async def create_program(
         lambda: [pick_sentences(e.segments or [], code) for e in texts]
     )
     # Independent draws (user's decision): a sentence may be used by several kinds.
-    fillable = [[s for s in found if s.fillable] for found in per_text]
+    orderable = [[s for s in found if s.orderable] for found in per_text]
     drawn = {
         kind: draw_sentences(
-            fillable if kind == ExerciseKind.WRITING else per_text, targets[kind].items
+            orderable if kind == ExerciseKind.WRITING else per_text, targets[kind].items
         )
         for kind in SENTENCE_KINDS
     }
@@ -181,18 +173,10 @@ async def create_program(
         )
         for i, e in enumerate(texts)
     )
-    items = [
-        (ProgramItem(program_id=program_id, kind=kind, position=i, sentence=s.text), s)
+    db.add_all(
+        ProgramItem(program_id=program_id, kind=kind, position=i, sentence=s.text)
         for kind, chosen in drawn.items()
         for i, s in enumerate(chosen)
-    ]
-    db.add_all(item for item, _ in items)
-    await db.flush()  # item ids
-    db.add_all(
-        ProgramBlank(item_id=item.id, start=gap.start, end=gap.end, lemma_id=gap.lemma_id)
-        for item, sentence in items
-        if item.kind == ExerciseKind.WRITING
-        for gap in draw_blanks(sentence)
     )
     await db.commit()
     return await db.get_one(Program, program_id)
@@ -261,15 +245,6 @@ async def get_item(db: AsyncSession, profile: Profile, item_id: int) -> ProgramI
         select(ProgramItem)
         .join(Program, Program.id == ProgramItem.program_id)
         .where(ProgramItem.id == item_id, Program.profile_id == profile.id)
-    )
-
-
-async def get_blanks(db: AsyncSession, item: ProgramItem) -> list[ProgramBlank]:
-    """Words to find in the sentence, in order."""
-    return list(
-        await db.scalars(
-            select(ProgramBlank).where(ProgramBlank.item_id == item.id).order_by(ProgramBlank.start)
-        )
     )
 
 

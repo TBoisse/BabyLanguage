@@ -243,7 +243,8 @@ class ExerciseOut(BaseModel):
     extraction_id: int | None = None  # reading
     title: str | None = None  # reading
     sentence: str | None = None  # listening (to be spoken) and speaking
-    # Writing: text around the blanks (one more than there are blanks) and their translations.
+    words: list[str] = []  # writing: words to put in order
+    # Writing, for the apps that only know the former exercise (see `get_exercise`).
     parts: list[str] = []
     hints: list[str | None] = []
 
@@ -253,7 +254,7 @@ class PassIn(BaseModel):
 
 
 class CheckIn(PassIn):
-    # One per blank, in order (writing); the whole sentence (dictation).
+    # The words in the chosen order (writing); the whole sentence (dictation).
     answers: list[Annotated[str, Field(max_length=1000)]] = Field(min_length=1)
 
 
@@ -267,7 +268,7 @@ class CorrectionOut(BaseModel):
     # Expected text in pieces: [text, found in the answer | None for punctuation]. While
     # attempts are left, missed words are blanked (dictation) or nothing is given (writing).
     pieces: list[tuple[str, bool | None]]
-    blanks: list[bool] = []  # writing: whether each blank is right
+    placed: list[bool] = []  # writing: whether each word of the answer is at its place
 
 
 class SpeechOut(CorrectionOut):
