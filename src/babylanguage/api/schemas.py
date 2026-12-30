@@ -1,7 +1,9 @@
+import re
 from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, HttpUrl
+from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, HttpUrl, field_validator
+from pydantic_core import PydanticCustomError
 
 from babylanguage.models import ExtractionStatus, SourceType, WordStatus
 from babylanguage.services.vocabulary import WordAction
@@ -17,6 +19,16 @@ class RegisterIn(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     display_name: str = Field(min_length=1, max_length=80)
     timezone: str = "Europe/Paris"
+
+    @field_validator("password")
+    @classmethod
+    def _strong_enough(cls, password: str) -> str:
+        """Same rules as the form (`templates/auth.html`, `static/js/auth.js`)."""
+        if not re.search(r"[0-9]", password) or all(c.isalnum() or c.isspace() for c in password):
+            raise PydanticCustomError(
+                "weak_password", "Le mot de passe doit contenir 1 chiffre et 1 caractère spécial"
+            )
+        return password
 
 
 class LoginIn(BaseModel):

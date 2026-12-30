@@ -23,6 +23,7 @@
   /* Tailwind v4 leaves the default cursor on buttons. */
   button:not(:disabled),
   summary,
+  label,
   select,
   input:is([type="checkbox"], [type="radio"]):not(:disabled) {
     cursor: pointer;

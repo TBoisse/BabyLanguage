@@ -124,7 +124,15 @@ async def login_submit(
     try:
         account = await authenticate(db, email, password)
     except HTTPException as exc:
-        return render(request, "auth.html", 401, mode="login", error=exc.detail, email=email)
+        return render(
+            request,
+            "auth.html",
+            401,
+            mode="login",
+            error=exc.detail,
+            error_field="password",
+            email=email,
+        )
     return _login_response(account.id)
 
 
@@ -142,17 +150,33 @@ async def register_submit(
     display_name: Annotated[str, Form()],
     timezone: Annotated[str, Form()] = "Europe/Paris",
 ):
+    status_code = 422
     try:
         data = RegisterIn(
             email=email, password=password, display_name=display_name, timezone=timezone
         )
         account = await register_account(db, data)
-    except ValidationError:
-        error = "E-mail invalide ou mot de passe trop court (8 caractères minimum)."
-        return render(request, "auth.html", 422, mode="register", error=error, email=email)
+    except ValidationError as exc:
+        field = str(exc.errors()[0]["loc"][0])
+        error = {
+            "email": "E-mail invalide.",
+            "password": "Le mot de passe doit avoir 8 caractères minimum, dont 1 chiffre et "
+            "1 caractère spécial.",
+        }.get(field, "Prénom invalide.")
     except HTTPException as exc:
-        return render(request, "auth.html", exc.status_code, mode="register", error=exc.detail)
-    return _login_response(account.id)
+        field, error, status_code = "email", exc.detail, exc.status_code
+    else:
+        return _login_response(account.id)
+    return render(
+        request,
+        "auth.html",
+        status_code,
+        mode="register",
+        error=error,
+        error_field=field,
+        email=email,
+        display_name=display_name,
+    )
 
 
 @router.post("/logout")

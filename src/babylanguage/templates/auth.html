@@ -1,24 +1,66 @@
-{% extends "base.html" %}
-{% block title %}{{ "Connexion" if mode == "login" else "Créer un compte" }} · BabyLanguage{% endblock %}
-{% block content %}
-<div class="mx-auto flex min-h-[80dvh] max-w-sm flex-col justify-center">
-  <p class="mb-8 text-center text-sm font-semibold uppercase tracking-[0.2em] text-accent">BabyLanguage</p>
-  <form method="post" action="/{{ mode }}" class="flex flex-col gap-3">
+{# Sign-in and registration pages (`mode`: login or register). #}
+{% set fields = [("display_name", "Prénom"), ("email", "E-mail"), ("password", "Mot de passe")] %}
+{% set greetings = {"es": "¡Hola!", "ja": "こんにちは", "it": "Ciao!", "fr": "Bonjour !", "el": "Γεια σου!", "en": "Hello!", "ru": "Привет!", "pt": "Olá!", "nb": "Hei!"} %}
+
+{# Attributes of a field; the rules of the password are those of `RegisterIn`. #}
+{% macro attributes(name) -%}
+id="{{ name }}" name="{{ name }}" required
+{%- if name == "display_name" %} maxlength="80" autocomplete="given-name" value="{{ display_name or "" }}"
+{%- elif name == "email" %} type="email" autocomplete="email" value="{{ email or "" }}"
+{%- elif mode == "login" %} type="password" autocomplete="current-password"
+{%- else %} type="password" autocomplete="new-password" minlength="8" maxlength="128" pattern="(?=.*[0-9])(?=.*[^\p{L}\p{N}\s]).*" title="8 caractères minimum, dont 1 chiffre et 1 caractère spécial" aria-describedby="rules"{% endif %}
+{%- if error_field == name %} aria-invalid="true" autofocus{% endif %}
+{%- endmacro %}
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0a">
+  <title>{{ "Connexion" if mode == "login" else "Créer un compte" }} · BabyLanguage</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='img/favicon.svg').path }}">
+  <link rel="alternate icon" type="image/png" sizes="96x96" href="{{ url_for('static', path='img/favicon.png').path }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/app.css').path }}">
+</head>
+<body class="flex min-h-dvh flex-col overflow-x-clip">
+  <header class="relative z-10 bg-primary">
+    <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 md:px-6">
+      <a href="/" class="flex items-center gap-2 font-extrabold"><img src="{{ url_for('static', path='img/logo.svg').path }}" alt="Accueil" width="36" height="36" class="size-9"><span class="max-sm:sr-only">BabyLanguage</span></a>
+      {% if mode == "login" %}<a href="/register" class="btn-ghost text-sm">Créer un compte</a>
+      {% else %}<a href="/login" class="btn-ghost text-sm">J'ai déjà un compte</a>{% endif %}
+    </div>
+  </header>
+  <main class="flex flex-1 flex-col">
+<div class="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-8 px-4 py-8 max-md:content-start md:grid-cols-2 md:items-center md:gap-16 md:px-6">
+  <div>
+    <p data-greetings class="stack text-5xl leading-tight font-extrabold tracking-tighter text-accent md:text-7xl md:leading-tight" aria-hidden="true">{% for code, text in greetings.items() %}<span lang="{{ code }}" {{ "data-on" if loop.first }}>{{ text }}</span>{% endfor %}</p>
+    <h1 class="mt-4 text-xl text-neutral-400 md:text-2xl">{{ "Reprenez là où vous en étiez." if mode == "login" else "Créez votre compte, puis choisissez votre langue." }}</h1>
+  </div>
+  <form method="post" action="/{{ mode }}" data-auth>
+    {% if mode == "register" %}<input type="hidden" name="timezone" value="Europe/Paris">{% endif %}
+    <div class="border-t border-line">
+      {% for name, label in fields if mode == "register" or name != "display_name" %}
+      <div class="flex items-center gap-4 border-b border-line transition-colors focus-within:border-accent">
+        <label for="{{ name }}" class="w-32 shrink-0 whitespace-nowrap py-4 font-extrabold">{{ label }}</label>
+        <input {{ attributes(name) }} class="min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 py-4">
+        {% if name == "password" %}<button type="button" data-show aria-pressed="false" aria-controls="password" class="py-4 text-sm text-neutral-400 hover:text-neutral-100">Afficher</button>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
     {% if mode == "register" %}
-    <input name="display_name" placeholder="Prénom" required maxlength="80" autocomplete="given-name">
-    <input type="hidden" name="timezone" id="tz" value="Europe/Paris">
+    <ul id="rules" class="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      {% for key, label in [("length", "8 caractères"), ("digit", "1 chiffre"), ("special", "1 caractère spécial")] %}
+      <li data-rule="{{ key }}" class="group flex items-center gap-2 text-neutral-400 transition-colors data-ok:text-accent"><span class="size-3 bg-neutral-700 transition-colors group-data-ok:bg-accent"></span>{{ label }}<span data-rule-state class="sr-only"></span></li>
+      {% endfor %}
+    </ul>
     {% endif %}
-    <input name="email" type="email" placeholder="E-mail" required value="{{ email or '' }}" autocomplete="email">
-    <input name="password" type="password" placeholder="Mot de passe" required minlength="{{ 8 if mode == 'register' else 1 }}" autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}">
-    {% if error %}<p class="text-sm text-red-400">{{ error }}</p>{% endif %}
-    <button class="btn-accent mt-2">{{ "Se connecter" if mode == "login" else "Créer le compte" }}</button>
+    <div class="mt-8 flex flex-col items-start gap-4">
+      {% if error %}<p role="alert" class="text-sm text-red-400">{{ error }}</p>{% endif %}
+      <button class="btn-accent px-6 py-3">{{ "Se connecter" if mode == "login" else "Créer mon compte" }}</button>
+    </div>
   </form>
-  <p class="mt-6 text-center text-sm text-neutral-500">
-    {% if mode == "login" %}<a href="/register" class="text-neutral-300 hover:text-accent">Créer un compte</a>
-    {% else %}<a href="/login" class="text-neutral-300 hover:text-accent">J'ai déjà un compte</a>{% endif %}
-  </p>
 </div>
-{% endblock %}
-{% block scripts %}
-<script>const tz = document.getElementById("tz"); if (tz) tz.value = Intl.DateTimeFormat().resolvedOptions().timeZone || tz.value;</script>
-{% endblock %}
+</main>
+  <script src="{{ url_for('static', path='js/auth.js').path }}" defer></script>
+</body>
+</html>
