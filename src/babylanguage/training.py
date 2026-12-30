@@ -29,7 +29,7 @@ class Level(StrEnum):
 
 
 class ExerciseKind(StrEnum):
-    READING = "reading"  # read a text
+    READING = "reading"  # read a section of a text
     LISTENING = "listening"  # hear a sentence, write it down
     SPEAKING = "speaking"  # read a sentence aloud
     WRITING = "writing"  # put the words of a sentence in order
@@ -68,6 +68,10 @@ TARGETS = {
         ExerciseKind.WRITING: Target(items=60, per_day=20),
     },
 }
+
+
+# Fewest words read of each text of the day (`nlp.exercises.reading_section`).
+READING_WORDS = {Level.EASY: 100, Level.MEDIUM: 200, Level.HARD: 250}
 
 
 def hint_limit(tiles: int) -> int:

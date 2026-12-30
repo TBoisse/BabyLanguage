@@ -250,6 +250,8 @@ class ExerciseOut(BaseModel):
     listens_left: int
     extraction_id: int | None = None  # reading
     title: str | None = None  # reading
+    # Reading: section of the text to read, same shape as the segments of the extraction.
+    segments: list[tuple[str, int | None]] | None = None
     sentence: str | None = None  # listening (to be spoken) and speaking
     # Writing: places of the sentence, null = to fill with one of `words`, otherwise a hint.
     places: list[str | None] = []

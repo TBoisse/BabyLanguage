@@ -20,11 +20,12 @@ from babylanguage.models import (
     ProgramItem,
     ProgramPass,
 )
-from babylanguage.nlp.exercises import Sentence, pick_sentences, word_order
+from babylanguage.nlp.exercises import Sentence, pick_sentences, reading_section, word_order
 from babylanguage.services import learning
 from babylanguage.training import (
     MAX_ATTEMPTS,
     MAX_LISTENS,
+    READING_WORDS,
     SENTENCE_KINDS,
     TARGETS,
     ExerciseKind,
@@ -241,6 +242,19 @@ async def next_exercise(db: AsyncSession, program: Program, kind: ExerciseKind) 
     return Exercise(row[0], row[1] + 1) if row else None
 
 
+async def reading_segments(
+    program: Program, exercise: Exercise, extraction: Extraction, code: str
+) -> list:
+    """Annotated section of the text to read at this pass."""
+    return await asyncio.to_thread(
+        reading_section,
+        extraction.segments or [],
+        code,
+        READING_WORDS[program.level],
+        f"{exercise.item.id}-{exercise.number}",  # another section at each pass
+    )
+
+
 async def writing_words(exercise: Exercise, code: str) -> tuple[list[str | None], list[str]]:
     """Places of the sentence (filled with the hints) and words to put in the others."""
     item = exercise.item
@@ -270,7 +284,7 @@ def _add_pass(db: AsyncSession, item: ProgramItem, number: int, today: date) -> 
 
 
 async def record_pass(db: AsyncSession, item: ProgramItem, number: int, today: date) -> bool:
-    """Records pass `number` over a text; False when it is not the next one."""
+    """Records pass `number` over a text (one section read); False when it is not the next one."""
     if not await _lock_pass(db, item, number):
         return False
     _add_pass(db, item, number, today)

@@ -9,6 +9,7 @@ from babylanguage.nlp.exercises import (
     correct_order,
     masked,
     pick_sentences,
+    reading_section,
     shuffled,
     split_tiles,
     word_count,
@@ -229,3 +230,35 @@ def test_pieces_rebuild_the_sentence(code, sentence):
 def test_masked_correction_hides_missed_words_only():
     pieces = correct("Je mange une pomme.", "je mange pomme", "fr").pieces
     assert "".join(text for text, _ in masked(pieces)) == "Je mange ____ pomme."
+
+
+def _sections(segments, least, code="es"):
+    """Every section that can be drawn."""
+    drawn = (reading_section(segments, code, least, str(seed)) for seed in range(200))
+    return {"".join(text for text, _ in section) for section in drawn}
+
+
+def test_reading_section_starts_at_a_random_sentence():
+    # Sentences of 4, 3, 4 and 2 words; segments do not follow the sentences.
+    segments = [
+        ["Uno dos tres ", None],
+        ["cuatro", 1],
+        [". Cinco ", None],
+        ["seis", 2],
+        [" siete.\n\nOcho nueve diez once. Doce trece.", None],
+    ]
+    whole = "".join(text for text, _ in segments)
+    assert _sections(segments, 5) == {
+        "Uno dos tres cuatro. Cinco seis siete.",
+        "Cinco seis siete.\n\nOcho nueve diez once.",
+        "Ocho nueve diez once. Doce trece.",  # also when "Doce trece." is too short
+    }
+    assert _sections(segments, 100) == {whole}  # shorter text than a section
+    assert reading_section(segments, "es", 5, "7-1") == reading_section(segments, "es", 5, "7-1")
+    assert ["cuatro", 1] in reading_section(segments, "es", 100, "7-1")
+    assert reading_section([], "es", 5, "7-1") == []
+
+
+def test_reading_cuts_a_text_without_punctuation():
+    lengths = {len(s.split()) for s in _sections([[" ".join(["palabra"] * 25), None]], 10)}
+    assert lengths == {10, 15}

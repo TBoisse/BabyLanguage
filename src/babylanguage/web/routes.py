@@ -27,6 +27,7 @@ from babylanguage.training import (
     DURATION_DAYS,
     MAX_ATTEMPTS,
     MAX_LISTENS,
+    READING_WORDS,
     TARGETS,
     ExerciseKind,
     Level,
@@ -381,6 +382,7 @@ async def learn_page(
         choosing=choosing,
         texts=await programs.candidates(db, profile) if choosing else [],
         targets=TARGETS,
+        reading_words=READING_WORDS,
         level=level,
         error=error,
     )
@@ -440,7 +442,9 @@ async def exercise_page(
         detail = await extraction_api.extraction_detail(db, profile, extraction)
         context = {
             "title": extraction.display_title,
-            "segments": detail["segments"] or [],
+            "segments": await programs.reading_segments(
+                program, exercise, extraction, profile.source_lang
+            ),
             "by_id": {w.lemma_id: w for w in detail["words"]},
         }
     elif kind == ExerciseKind.WRITING:

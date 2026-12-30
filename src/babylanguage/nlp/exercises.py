@@ -146,6 +146,73 @@ def pick_sentences(segments: list, code: str) -> list[Sentence]:
     return list(found.values())
 
 
+def _readable_parts(text: str, code: str, most: int) -> list[tuple[int, int, int]]:
+    """Contiguous (start, end, words) sentences covering the text. A longer sentence than `most`
+    words (transcript without punctuation) is cut every `most` words."""
+    parts = []
+    for start, end in sentences(text):
+        count = word_count(text[start:end], code)
+        while count > most:
+            if code == "ja":
+                pieces = (t.gap + t.surface for t in japanese.tokenize(text[start:end]))
+            else:
+                pieces = (m.group() for m in re.finditer(r"\s*\S+\s*", text[start:end]))
+            cut, words = start, 0
+            for piece in pieces:
+                cut += len(piece)
+                words += any(c.isalpha() for c in piece)
+                if words == most:
+                    break
+            parts.append((start, cut, most))
+            start, count = cut, count - most
+        parts.append((start, end, count))
+    return parts
+
+
+def _section_bounds(counts: list[int], least: int) -> list[tuple[int, int]]:
+    """Every possible section: from each sentence, the following ones are added until there are
+    at least `least` words. Too close to the end, the section is completed with the sentences
+    before it: all these starts give the same last section, listed once."""
+    sections = []
+    for first in range(len(counts)):
+        words = 0
+        for last in range(first, len(counts)):
+            words += counts[last]
+            if words >= least:
+                sections.append((first, last + 1))
+                break
+        else:
+            while words < least and first > 0:
+                first -= 1
+                words += counts[first]
+            if (first, len(counts)) not in sections:
+                sections.append((first, len(counts)))
+            break
+    return sections
+
+
+def reading_section(segments: list, code: str, least: int, seed: str) -> list:
+    """Random part of an annotated text: whole sentences, at least `least` words (the whole text
+    when it is shorter). The same seed gives the same section: it must not change when the
+    exercise is reloaded."""
+    text = "".join(segment for segment, _ in segments)
+    parts = _readable_parts(text, code, least)
+    if not parts:
+        return []
+    sections = _section_bounds([words for _, _, words in parts], least)
+    first, last = random.Random(seed).choice(sections)
+    start, end = parts[first][0], parts[last - 1][1]
+    raw = text[start:end]
+    start += len(raw) - len(raw.lstrip())
+    end -= len(raw) - len(raw.rstrip())
+    result, position = [], 0
+    for segment, lemma_id in segments:
+        if kept := segment[max(0, start - position) : max(0, end - position)]:
+            result.append([kept, lemma_id])
+        position += len(segment)
+    return result
+
+
 def _units(text: str, code: str) -> list[tuple[int, int, str]]:
     """Compared units: (start, end, key). Case and punctuation do not matter, accents do.
     Japanese words are compared by reading: kanji and kana spellings are both right."""

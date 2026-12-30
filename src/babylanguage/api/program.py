@@ -141,7 +141,13 @@ async def get_exercise(
     }
     if kind == ExerciseKind.READING:
         extraction = await db.get_one(Extraction, item.extraction_id)
-        return result | {"extraction_id": extraction.id, "title": extraction.display_title}
+        return result | {
+            "extraction_id": extraction.id,
+            "title": extraction.display_title,
+            "segments": await programs.reading_segments(
+                program, exercise, extraction, profile.source_lang
+            ),
+        }
     if kind != ExerciseKind.WRITING:
         return result | {"sentence": item.sentence}
     # The solution is not sent: only the words given, and the others in another order.
@@ -267,7 +273,7 @@ async def post_listen(
 async def post_pass(
     profile_id: int, item_id: int, data: PassIn, db: SessionDep, account: CurrentAccount
 ):
-    """A text was read. Other exercises are recorded by their last answer."""
+    """A section of a text was read. Other exercises are recorded by their last answer."""
     _, item = await _owned_item(db, account, profile_id, item_id)
     if item.kind != ExerciseKind.READING:
         raise HTTPException(status.HTTP_409_CONFLICT, "Exercice à corriger")
