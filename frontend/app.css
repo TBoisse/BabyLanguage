@@ -19,6 +19,13 @@
   body {
     @apply bg-primary text-neutral-100 antialiased;
   }
+  /* Tailwind v4 leaves the default cursor on buttons. */
+  button:not(:disabled),
+  summary,
+  select,
+  input:is([type="checkbox"], [type="radio"]):not(:disabled) {
+    cursor: pointer;
+  }
   input,
   select,
   textarea {
@@ -36,6 +43,9 @@
 }
 @utility btn-ghost {
   @apply btn border border-line text-neutral-200 hover:bg-surface;
+}
+@utility btn-danger {
+  @apply btn bg-red-500 text-primary hover:bg-red-400;
 }
 @utility card {
   @apply rounded-xl border border-line bg-surface p-4;

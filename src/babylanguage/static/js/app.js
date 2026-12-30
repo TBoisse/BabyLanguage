@@ -125,22 +125,34 @@ document.addEventListener("click", async (event) => {
 window.addEventListener("scroll", closeMenu, { passive: true });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
-/* --- Inline confirmation (no native confirm()) ---------------------------------------- */
+/* --- Confirmation dialog -------------------------------------------------------------- */
 
+// A button with `data-confirm` (question; `-text`: consequence, `-label` and `-keep`: the two
+// buttons, each saying what it does; `-danger`: something is lost) only submits its form once confirmed.
+const confirmDialog = document.getElementById("confirm-dialog");
+let toConfirm = null;
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-confirm]");
   if (!button) return;
-  if (button.dataset.armed === "true") return; // second click: let the form submit
   event.preventDefault();
-  button.dataset.armed = "true";
-  const original = button.textContent;
-  button.textContent = button.dataset.confirmLabel || "Confirmer la suppression";
-  button.classList.add("text-red-400");
-  setTimeout(() => {
-    button.dataset.armed = "false";
-    button.textContent = original;
-    button.classList.remove("text-red-400");
-  }, 4000);
+  toConfirm = button;
+  const { confirm, confirmText, confirmLabel, confirmKeep, confirmDanger } = button.dataset;
+  document.getElementById("confirm-title").textContent = confirm;
+  const text = document.getElementById("confirm-text");
+  text.textContent = confirmText ?? "";
+  text.classList.toggle("hidden", !confirmText);
+  const ok = document.getElementById("confirm-ok");
+  ok.textContent = confirmLabel;
+  ok.classList.toggle("btn-danger", confirmDanger !== undefined);
+  ok.classList.toggle("btn-accent", confirmDanger === undefined);
+  document.getElementById("confirm-keep").textContent = confirmKeep;
+  confirmDialog.showModal(); // the focus goes to the first button, which changes nothing
+});
+confirmDialog?.addEventListener("click", (event) => {
+  if (event.target === confirmDialog || event.target.id === "confirm-keep") confirmDialog.close();
+  if (event.target.id !== "confirm-ok") return;
+  confirmDialog.close();
+  toConfirm.form.requestSubmit(toConfirm);
 });
 
 /* --- Vocabulary: filters and infinite scroll ------------------------------------------ */
@@ -403,7 +415,7 @@ if (imagesForm) {
   });
 }
 
-// Library of extractions: filters, pages, multiple selection then deletion (inline confirmation).
+// Library of extractions: filters, pages, multiple selection then deletion (confirmed).
 // Its content is replaced by the filters and pages: elements are looked up when needed.
 const historyForm = document.getElementById("history");
 if (historyForm) {
@@ -414,7 +426,10 @@ if (historyForm) {
     const n = boxes().filter((b) => b.checked).length;
     const remove = find("delete");
     remove.disabled = n === 0;
-    if (remove.dataset.armed !== "true") remove.textContent = n ? `Supprimer (${n})` : "Supprimer";
+    remove.textContent = n ? `Supprimer (${n})` : "Supprimer";
+    remove.dataset.confirm = n > 1 ? `Supprimer ces ${n} extractions ?` : "Supprimer cette extraction ?";
+    remove.dataset.confirmLabel = n > 1 ? `Supprimer les ${n} extractions` : "Supprimer l'extraction";
+    remove.dataset.confirmKeep = n > 1 ? "Garder les extractions" : "Garder l'extraction";
   };
   const setSelecting = (on) => {
     selecting = on;

@@ -1,74 +1,74 @@
 {% extends "base.html" %}
 {% block title %}Profil · BabyLanguage{% endblock %}
+{% macro pair(p) %}{{ LANGUAGES[p.source_lang].name }} <span class="text-neutral-500">→ {{ LANGUAGES[p.target_lang].name }}</span>{% endmacro %}
 {% block content %}
-<div class="mx-auto flex max-w-xl flex-col gap-6">
-  <section class="card flex items-center gap-4">
-    <div class="flex size-11 items-center justify-center rounded-full bg-accent/15 font-semibold text-accent">{{ account.display_name[:1] | upper }}</div>
-    <div class="min-w-0 flex-1">
-      <p class="truncate font-medium">{{ account.display_name }}</p>
-      <p class="truncate text-sm text-neutral-500">{{ account.email }}</p>
-    </div>
-    <form method="post" action="/logout"><button class="text-sm text-neutral-400 hover:text-neutral-100">Déconnexion</button></form>
-  </section>
-
-  {% if profiles %}
-  <section>
-    <ul class="flex flex-col gap-1">
-      {% for p in profiles %}
-      <li class="flex items-center gap-3 rounded-lg px-3 py-2 {{ 'bg-surface' if profile and p.id == profile.id }}">
-        <form method="post" action="/profile/{{ p.id }}/select" class="flex-1">
-          <button class="w-full cursor-pointer text-left">{{ LANGUAGES[p.source_lang].name }} <span class="text-neutral-500">→ {{ LANGUAGES[p.target_lang].name }}</span></button>
-        </form>
-        {% if profile and p.id == profile.id %}<span class="text-xs text-accent">actif</span>{% endif %}
-      </li>
-      {% endfor %}
-    </ul>
-  </section>
-  {% endif %}
-
+{% set states = [("known", "bg-accent", "appris"), ("learning", "bg-yellow-400", "en cours"), ("to_learn", "bg-orange-500", "à apprendre"), ("seen", "bg-red-500", "vus")] %}
+<div class="grid gap-8 {{ 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:gap-12' if profile else 'mx-auto max-w-xl' }}">
   {% if profile %}
-  <section class="card">
-    <form method="post" action="/profile/{{ profile.id }}/settings" class="grid grid-cols-2 gap-3">
-      <label class="flex flex-col gap-1 text-sm text-neutral-400">Révisions / jour
-        <input type="number" name="daily_known" min="0" max="1000" value="{{ profile.daily_known }}">
-      </label>
-      <label class="flex flex-col gap-1 text-sm text-neutral-400">Nouveaux mots / jour
-        <input type="number" name="daily_learning" min="0" max="1000" value="{{ profile.daily_learning }}">
-      </label>
-      <fieldset class="col-span-2 mt-3 flex flex-col text-sm">
-        <legend class="mb-1 text-neutral-400">Entraînement</legend>
+  {% set c = counts[profile.id] %}
+  {% set total = c["seen"] + c["to_learn"] + c["learning"] + c["known"] %}
+  <section>
+    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <p>{{ pair(profile) }}</p>
+      <form method="post" action="/profile/{{ profile.id }}/delete"><button class="text-sm text-neutral-500 hover:text-red-400" data-confirm="Supprimer le profil {{ LANGUAGES[profile.source_lang].name }} → {{ LANGUAGES[profile.target_lang].name }} ?" data-confirm-text="Ses extractions et toute sa progression seront perdues." data-confirm-label="Supprimer le profil" data-confirm-keep="Garder le profil" data-confirm-danger>Supprimer le profil</button></form>
+    </div>
+    <p class="mt-2"><span class="text-6xl leading-none font-extrabold tracking-tighter tabular-nums text-accent">{{ c["known"] }}</span> mot{{ "s" if c["known"] > 1 }} appris</p>
+    <div class="mt-4 flex h-3 overflow-hidden bg-line" aria-hidden="true">
+      {% if total %}{% for key, color, name in states %}<span class="{{ color }}" style="width:{{ 100 * c[key] / total }}%"></span>{% endfor %}{% endif %}
+    </div>
+    <p class="mt-2 flex flex-wrap gap-x-3 text-sm text-neutral-400">
+      {% for key, color, name in states %}<span><span class="mr-1 inline-block size-2 rounded-full {{ color }}"></span>{{ c[key] }} {{ name }}</span>{% endfor %}
+    </p>
+    <form method="post" action="/profile/{{ profile.id }}/settings" class="mt-8">
+      <fieldset class="grid grid-cols-2 gap-2 md:grid-cols-3">
+        <legend class="sr-only">Entraînement</legend>
         {% for part, label in PART_LABELS.items() %}
-        <label class="flex cursor-pointer items-center justify-between gap-3 py-2">{{ label }}
-          <input type="checkbox" name="train" value="{{ part }}" class="size-4 p-0 accent-accent" {{ 'checked' if profile["train_" ~ part] }}>
+        <label class="flex h-24 cursor-pointer flex-col items-start justify-between gap-2 border border-line p-3 text-sm text-neutral-400 has-checked:border-accent has-checked:text-neutral-100">{{ label }}
+          <input type="checkbox" role="switch" name="train" value="{{ part }}" class="relative h-6 w-11 shrink-0 appearance-none rounded-full border-0 bg-neutral-700 p-0 transition-colors after:absolute after:top-1 after:left-1 after:size-4 after:rounded-full after:bg-neutral-100 after:transition-transform checked:bg-accent checked:after:translate-x-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" {{ 'checked' if profile["train_" ~ part] }}>
         </label>
         {% endfor %}
       </fieldset>
-      <button class="btn-ghost col-span-2">Enregistrer</button>
+      <div class="mt-4 grid grid-cols-2 gap-2">
+        {% for name, value, label in [("daily_known", profile.daily_known, "Révisions par jour"), ("daily_learning", profile.daily_learning, "Nouveaux mots par jour")] %}
+        <label class="flex flex-col justify-end gap-1 text-sm text-neutral-400">{{ label }}
+          <input type="number" inputmode="numeric" name="{{ name }}" min="0" max="1000" required value="{{ value }}" class="w-full tabular-nums">
+        </label>
+        {% endfor %}
+      </div>
+      <button class="btn-accent mt-4 w-full py-3">Enregistrer</button>
     </form>
   </section>
   {% endif %}
 
-  <section class="card">
-    <form method="post" action="/profile/new" class="flex flex-col gap-3 sm:flex-row sm:items-end">
-      <label class="flex flex-1 flex-col gap-1 text-sm text-neutral-400">J'apprends
-        <select name="source_lang" required>
-          {% for code, lang in LANGUAGES.items() %}<option value="{{ code }}">{{ lang.name }}</option>{% endfor %}
-        </select>
-      </label>
-      <label class="flex flex-1 flex-col gap-1 text-sm text-neutral-400">Traduit en
-        <select name="target_lang" required>
-          {% for code, lang in LANGUAGES.items() %}<option value="{{ code }}" {% if code == "fr" %}selected{% endif %}>{{ lang.name }}</option>{% endfor %}
-        </select>
-      </label>
-      <button class="btn-accent">Ajouter</button>
-    </form>
-    {% if error %}<p class="mt-3 text-sm text-red-400">{{ error }}</p>{% endif %}
-  </section>
-
-  {% if profile %}
-  <form method="post" action="/profile/{{ profile.id }}/delete" id="delete-profile" class="text-center">
-    <button class="text-sm text-neutral-500 hover:text-red-400" data-confirm="Supprimer le profil {{ LANGUAGES[profile.source_lang].name }} → {{ LANGUAGES[profile.target_lang].name }} et toute sa progression ?">Supprimer ce profil</button>
-  </form>
-  {% endif %}
+  <aside class="flex flex-col gap-8">
+    <ul class="flex flex-col gap-1">
+      {% for p in profiles if p != profile %}
+      <li><form method="post" action="/profile/{{ p.id }}/select"><button class="flex min-h-11 w-full items-center justify-between gap-3 text-left hover:text-accent"><span>{{ pair(p) }}</span><span class="shrink-0 text-sm tabular-nums text-neutral-400">{{ counts[p.id]["known"] }} appris</span></button></form></li>
+      {% endfor %}
+      <li>
+        <details {{ 'open' if error or not profiles }}>
+          <summary class="flex min-h-11 list-none items-center text-accent">Ajouter une langue</summary>
+          <form method="post" action="/profile/new" class="flex flex-col gap-3 py-3">
+            <label class="flex flex-col gap-1 text-sm text-neutral-400">J'apprends
+              <select name="source_lang" required>{% for code, lang in LANGUAGES.items() %}<option value="{{ code }}">{{ lang.name }}</option>{% endfor %}</select>
+            </label>
+            <label class="flex flex-col gap-1 text-sm text-neutral-400">Traduit en
+              <select name="target_lang" required>{% for code, lang in LANGUAGES.items() %}<option value="{{ code }}" {{ 'selected' if code == "fr" }}>{{ lang.name }}</option>{% endfor %}</select>
+            </label>
+            {% if error %}<p class="text-sm text-red-400" role="alert">{{ error }}</p>{% endif %}
+            <button class="btn-accent">Ajouter</button>
+          </form>
+        </details>
+      </li>
+    </ul>
+    <div class="text-sm">
+      <p class="truncate">{{ account.display_name }}</p>
+      <p class="truncate text-neutral-500">{{ account.email }}</p>
+      <div class="mt-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+        <form method="post" action="/logout"><button class="text-neutral-400 hover:text-neutral-100" data-confirm="Se déconnecter ?" data-confirm-label="Me déconnecter" data-confirm-keep="Rester connecté">Déconnexion</button></form>
+        <form method="post" action="/account/delete"><button class="text-red-400 hover:text-red-300" data-confirm="Supprimer le compte ?" data-confirm-text="Tous vos profils, vos extractions et votre progression seront supprimés définitivement." data-confirm-label="Supprimer mon compte" data-confirm-keep="Garder mon compte" data-confirm-danger>Supprimer le compte</button></form>
+      </div>
+    </div>
+  </aside>
 </div>
 {% endblock %}

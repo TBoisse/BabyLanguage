@@ -28,7 +28,7 @@ from babylanguage.db import SessionDep
 from babylanguage.languages import LANGUAGES
 from babylanguage.models import Account, Extraction, Profile, SourceType, WordStatus
 from babylanguage.security import COOKIE_NAME, OptionalAccount, create_token
-from babylanguage.services import planning, vocabulary
+from babylanguage.services import planning, uploads, vocabulary
 from babylanguage.services import program as programs
 from babylanguage.services.common import get_owned_profile, today_for
 from babylanguage.services.extraction import library_page, library_totals
@@ -498,6 +498,7 @@ async def profile_page(request: Request, db: SessionDep, account: WebAccount, er
         account=account,
         profiles=profiles,
         profile=active,
+        counts={p.id: await planning.status_counts(db, p) for p in profiles},
         error=error,
     )
 
@@ -552,3 +553,22 @@ async def profile_delete(db: SessionDep, account: WebAccount, profile_id: int):
     await db.delete(profile)
     await db.commit()
     return RedirectResponse("/profile", status_code=303)
+
+
+@router.post("/account/delete")
+async def account_delete(db: SessionDep, account: WebAccount):
+    """Deletes the account and everything it holds (cascade)."""
+    pending = await db.scalars(
+        select(Extraction.temp_path)
+        .join(Profile, Profile.id == Extraction.profile_id)
+        .where(Profile.account_id == account.id, Extraction.temp_path.is_not(None))
+    )
+    files = pending.all()
+    await db.delete(account)
+    await db.commit()
+    for path in files:
+        uploads.discard(path)
+    response = RedirectResponse("/register", status_code=303)
+    response.delete_cookie(COOKIE_NAME)
+    response.delete_cookie(PROFILE_COOKIE)
+    return response

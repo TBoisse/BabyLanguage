@@ -68,6 +68,16 @@
   </div>
   <div id="toast" class="fixed inset-x-0 bottom-20 z-40 mx-auto hidden w-fit rounded-lg bg-neutral-100 px-4 py-2 text-sm text-primary md:bottom-6"></div>
 
+  <dialog id="confirm-dialog" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-text" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-line bg-surface p-0 text-neutral-100 backdrop:bg-black/70">
+    <div class="p-6">
+      <h2 id="confirm-title" class="text-lg font-semibold"></h2>
+      <p id="confirm-text" class="mt-2 text-sm text-neutral-400"></p>
+      <div class="mt-6 flex flex-col gap-2 sm:flex-row sm:*:flex-1">
+        <button type="button" id="confirm-keep" class="btn-ghost py-3"></button>
+        <button type="button" id="confirm-ok" class="btn-accent py-3"></button>
+      </div>
+    </div>
+  </dialog>
   <script src="{{ url_for('static', path='js/app.js').path }}" defer></script>
   {% block scripts %}{% endblock %}
 </body>
