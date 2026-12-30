@@ -218,7 +218,7 @@ function partLoader(element, done) {
       window.history.replaceState(null, "", url);
       done();
     } catch (error) {
-      if (error.name !== "AbortError") toast("Recherche impossible");
+      if (error.name !== "AbortError") toast("Chargement impossible");
     }
   };
 }
@@ -232,6 +232,22 @@ if (filters && vocabulary) {
     watchWordList();
   });
   onFilter(filters, () => load(filterParams(filters)));
+}
+
+// Planning: weeks before.
+const calendar = document.getElementById("calendar");
+if (calendar) {
+  let arrow = null; // focused again once the weeks are replaced
+  const load = partLoader(calendar, () => {
+    (calendar.querySelector(`[data-page="${arrow}"]`) ?? calendar.querySelector("[data-page]"))?.focus({ preventScroll: true });
+  });
+  calendar.addEventListener("click", (event) => {
+    const page = event.target.closest("[data-page]");
+    if (!page || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    arrow = page.dataset.page;
+    load(new URL(page.href).searchParams);
+  });
 }
 
 // Meaning of the colours: shown on hover or keyboard focus, on tap with a touch screen.

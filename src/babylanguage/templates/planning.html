@@ -1,47 +1,78 @@
 {% extends "base.html" %}
+{% set months = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."] %}
+{% macro short_date(d) %}{{ d.day }} {{ months[d.month - 1] }}{% endmacro %}
+
+{# Green disc, or flame when the whole day is done; everything scales with the text size. #}
+{% macro streak_mark(day) %}
+{% set label = day.streak ~ " jour" ~ ("s" if day.streak > 1 else "") ~ " d'affilée" ~ (", entraînement complet" if day.complete else "") %}
+{% if day.complete %}
+<span role="img" aria-label="{{ label }}" title="{{ label }}" class="relative grid h-[2.7em] w-[2.3em] place-items-center text-sm text-accent md:text-lg">
+  <svg class="absolute inset-0 size-full" viewBox="0 0 24 28" fill="currentColor" aria-hidden="true"><path d="M12.5 0C13 5.5 22 9 22 18a10 10 0 0 1-20 0c0-5 3-7 3.5-11.5C7.3 7.5 8.5 9 9 11c2.5-3 3.8-6.5 3.5-11z"/></svg>
+  <span class="relative mt-[.8em] text-[.9em] leading-none font-bold tabular-nums text-primary">{{ day.streak }}</span>
+</span>
+{% else %}
+<span role="img" aria-label="{{ label }}" title="{{ label }}" class="grid size-[2.3em] place-items-center rounded-full bg-accent text-sm leading-none font-bold tabular-nums text-primary md:text-lg md:leading-none">{{ day.streak }}</span>
+{% endif %}
+{% endmacro %}
+
 {% block title %}Planning · BabyLanguage{% endblock %}
 {% block content %}
-{% set src = LANGUAGES[profile.source_lang] %}
-{% set tgt = LANGUAGES[profile.target_lang] %}
-<section class="grid gap-3 md:grid-cols-2">
-  <div class="card flex items-center gap-4">
-    <div class="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent/15 font-semibold text-accent">{{ account.display_name[:1] | upper }}</div>
-    <div class="min-w-0 flex-1">
-      <p class="truncate font-medium">{{ account.display_name }}</p>
-      <p class="text-sm text-neutral-400">{{ summary.profiles }} profil{{ "s" if summary.profiles > 1 }} · {{ summary.known }} appris · {{ summary.encountered }} rencontrés</p>
+{# Phones: weeks, agenda, card. Wider screens: weeks and card on the left, agenda on the right.
+   The bottom padding (height of the line of the weeks) centers the card alone. #}
+<div id="calendar" class="grid md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-8">
+  <div class="contents md:flex md:flex-col md:justify-center md:pb-13">
+    <div class="order-1 flex flex-col items-center text-sm md:mb-2 md:flex-row md:flex-wrap md:justify-between">
+      <nav class="flex items-center tabular-nums md:-ml-3 text-neutral-400" aria-label="Semaines">
+        {% if calendar.has_previous %}<a href="?back={{ calendar.back + 1 }}" data-page="←" aria-label="Semaines précédentes" class="grid size-11 place-items-center text-base hover:text-neutral-100">←</a>
+        {% else %}<span class="grid size-11 place-items-center text-base opacity-30" aria-hidden="true">←</span>{% endif %}
+        <span>{{ short_date(calendar.days[0].day) }} – {{ short_date(calendar.days[-1].day) }}</span>
+        {% if calendar.back %}<a href="?back={{ calendar.back - 1 }}" data-page="→" aria-label="Semaines suivantes" class="grid size-11 place-items-center text-base hover:text-neutral-100">→</a>
+        {% else %}<span class="grid size-11 place-items-center text-base opacity-30" aria-hidden="true">→</span>{% endif %}
+      </nav>
+      {% if calendar.streak %}<span class="mb-2 text-accent md:mb-0">{{ calendar.streak }} jour{{ "s" if calendar.streak > 1 }} d'affilée</span>{% endif %}
     </div>
+    <section class="card order-3 mt-6 flex flex-col gap-8 md:mt-0">
+      <div class="flex flex-col gap-1">
+        <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+          <p class="font-medium">{{ LANGUAGES[profile.source_lang].name }} <span class="text-neutral-500">→ {{ LANGUAGES[profile.target_lang].name }}</span></p>
+          {% if steps | sum(attribute="total") %}<span class="text-sm text-accent">Aujourd'hui</span>{% endif %}
+        </div>
+        <p class="flex flex-wrap gap-x-3 text-sm text-neutral-400">
+          {% for key, color, name in [("seen", "bg-red-500", "vus"), ("to_learn", "bg-orange-500", "à apprendre"), ("learning", "bg-yellow-400", "en cours"), ("known", "bg-accent", "appris")] %}
+          <span title="{{ name }}"><span class="mr-1 inline-block size-2 rounded-full {{ color }}"></span>{{ counts[key] }}</span>
+          {% endfor %}
+        </p>
+      </div>
+      {% if steps | sum(attribute="total") %}
+      <ul class="flex flex-col gap-4 md:gap-6">
+        {% for step in steps if step.total %}
+        <li><a href="/learn/{{ step.key }}" class="block hover:text-accent">
+          <span class="flex justify-between gap-3"><span>{{ PART_LABELS[step.key] }}</span><span class="text-sm tabular-nums {{ 'text-neutral-400' if step.left else 'text-accent' }}">{{ step.done }} / {{ step.total }}</span></span>
+          <span class="mt-2 block h-1 overflow-hidden rounded-full bg-line"><span class="block h-full bg-accent" style="width:{{ 100 * step.done / step.total }}%"></span></span>
+        </a></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if steps | sum(attribute="left") %}<a href="/learn/next" class="btn-accent py-3">S'entraîner</a>
+      {% elif steps | sum(attribute="total") %}<p class="text-sm text-accent">Entraînement du jour terminé.</p>
+      {% elif not steps %}<a href="/learn" class="btn-ghost py-3">Choisir un programme</a>
+      {% else %}<p class="text-sm text-neutral-400">Rien à faire aujourd'hui.</p>{% endif %}
+    </section>
   </div>
-  <div class="card flex items-center gap-4">
-    <div class="min-w-0 flex-1">
-      <p class="font-medium">{{ src.name }} <span class="text-neutral-500">→ {{ tgt.name }}</span></p>
-      <p class="mt-1 flex flex-wrap gap-x-3 text-sm text-neutral-400">
-        <span><span class="mr-1 inline-block size-2 rounded-full bg-red-500"></span>{{ counts["seen"] }}</span>
-        <span><span class="mr-1 inline-block size-2 rounded-full bg-orange-500"></span>{{ counts["to_learn"] }}</span>
-        <span><span class="mr-1 inline-block size-2 rounded-full bg-yellow-400"></span>{{ counts["learning"] }}</span>
-        <span><span class="mr-1 inline-block size-2 rounded-full bg-accent"></span>{{ counts["known"] }}</span>
-      </p>
-    </div>
-    {% set left = steps | sum(attribute="left") %}
-    {% if left %}
-    <a href="/learn" class="btn-accent shrink-0">{{ left }} à faire</a>
-    {% elif steps | sum(attribute="total") %}
-    <span class="shrink-0 text-sm text-accent">Terminé ✓</span>
-    {% endif %}
-  </div>
-</section>
-
-<section class="mt-6">
-  <div class="grid grid-cols-7 gap-1 md:gap-2 text-center text-xs text-neutral-500">
-    {% for d in ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"] %}<div class="pb-1">{{ d }}</div>{% endfor %}
-    {% for _ in range(agenda[0].day.weekday()) %}<div></div>{% endfor %}
-    {% for day in agenda %}
+  <div class="order-2 grid grid-cols-[repeat(7,minmax(0,1fr))_2.75rem] md:min-h-[calc(100dvh-7rem)] grid-rows-[auto] auto-rows-[minmax(5.5rem,1fr)] text-xs text-neutral-500 md:text-sm">
+    {% for d in ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"] %}<div class="py-2 text-center">{{ d }}</div>{% endfor %}<div></div>
+    {% for week in calendar.days | batch(7) %}
+    {% for day in week %}
     {% set is_today = day.day == today %}
-    <div class="flex aspect-square flex-col items-center justify-center rounded-lg border md:aspect-auto md:h-20 {{ 'border-accent' if is_today else 'border-line' }} {{ 'bg-surface' if day.due else '' }}">
-      <span class="{{ 'text-accent' if is_today else 'text-neutral-500' }}">{{ day.day.day }}{% if day.day.day == 1 or loop.first %} {{ ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."][day.day.month - 1] }}{% endif %}</span>
-      {% if day.due %}<span class="mt-0.5 text-sm font-semibold text-neutral-100 md:text-base">{{ day.due }}</span>{% endif %}
+    <div class="flex flex-col items-center gap-2 border-t border-line pt-2 {{ 'bg-surface' if is_today }}">
+      <span class="whitespace-nowrap {{ 'font-semibold text-accent' if is_today }}">{% if day.day.day == 1 %}{{ short_date(day.day) }}{% else %}{{ day.day.day }}{% endif %}</span>
+      {% if day.streak %}{{ streak_mark(day) }}
+      {% elif day.due %}<span class="mt-1 text-base font-semibold tabular-nums text-neutral-100 md:text-xl" title="Mots en cours à réviser">{{ day.due }}</span>{% endif %}
     </div>
     {% endfor %}
+    {% set trained = week | selectattr("streak") | list | length %}
+    <div class="flex items-center justify-end border-t border-line text-sm tabular-nums {{ 'text-accent' if trained == 7 else 'text-neutral-400' }}">{% if trained %}<span title="Jours d'entraînement de la semaine">{{ trained }} / 7</span>{% endif %}</div>
+    {% endfor %}
   </div>
-  <p class="mt-3 text-xs text-neutral-500">Nombre de mots en cours à réviser par jour.</p>
-</section>
+</div>
 {% endblock %}

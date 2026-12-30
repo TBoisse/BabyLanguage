@@ -48,6 +48,8 @@ async def answer(
     if item is None or item.session_id != session.id or item.done:
         raise HTTPException(status.HTTP_409_CONFLICT, "Carte déjà traitée ou périmée")
     await learning.answer(db, profile, item, srs.Rating(data.rating), today)
+    if item.done:
+        await programs.record_day(db, profile, today)
     return await study_state(db, profile, today)
 
 

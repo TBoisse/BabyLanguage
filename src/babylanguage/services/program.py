@@ -19,6 +19,7 @@ from babylanguage.models import (
     Program,
     ProgramItem,
     ProgramPass,
+    TrainingDay,
 )
 from babylanguage.nlp.exercises import Sentence, pick_sentences, reading_section, word_order
 from babylanguage.services import learning
@@ -222,6 +223,32 @@ async def training_steps(db: AsyncSession, profile: Profile, today: date) -> lis
             p = by_kind[kind]
             steps.append(Step(kind.value, min(p.done_today, p.quota), p.quota, p))
     return steps
+
+
+def day_result(steps: list[Step]) -> bool | None:
+    """None when no part is finished, otherwise whether the whole day is. A single finished
+    part is never a whole day (user's decision). A part with nothing to do today does not count
+    as finished, and does not prevent the day from being complete."""
+    finished = sum(1 for step in steps if step.total and not step.left)
+    if not finished:
+        return None
+    return finished > 1 and not any(step.left for step in steps)
+
+
+async def record_day(db: AsyncSession, profile: Profile, today: date) -> None:
+    """To be called after each exercise done: marks today once a part is finished. A mark is
+    never taken back (words added later in the day, parts switched on)."""
+    complete = day_result(await training_steps(db, profile, today))
+    if complete is None:
+        return
+    stmt = insert(TrainingDay).values(profile_id=profile.id, day=today, complete=complete)
+    await db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["profile_id", "day"],
+            set_={"complete": TrainingDay.complete | stmt.excluded.complete},
+        )
+    )
+    await db.commit()
 
 
 async def next_exercise(db: AsyncSession, program: Program, kind: ExerciseKind) -> Exercise | None:

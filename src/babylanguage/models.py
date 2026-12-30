@@ -334,6 +334,20 @@ class ProgramPass(Base):
     day: Mapped[date] = mapped_column(Date)
 
 
+class TrainingDay(Base):
+    """Day on which at least one part of the training was finished, recorded when it happens:
+    later on, neither the parts switched on that day nor a stopped program can be known."""
+
+    __tablename__ = "training_days"
+
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True
+    )
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    # Every part of the day, when there are several.
+    complete: Mapped[bool] = mapped_column(Boolean)
+
+
 class DictionarySense(Base):
     """One sense of an English Wiktionary word, with its translation table (kaikki.org).
     Used as a pivot: two words from different languages translating the same sense are

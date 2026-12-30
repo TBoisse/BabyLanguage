@@ -15,7 +15,8 @@ from babylanguage.nlp.exercises import (
     word_count,
     word_order,
 )
-from babylanguage.services.program import ProgramError, draw_sentences
+from babylanguage.services.planning import calendar_start, streaks
+from babylanguage.services.program import ProgramError, Step, day_result, draw_sentences
 from babylanguage.training import (
     DURATION_DAYS,
     TARGETS,
@@ -262,3 +263,23 @@ def test_reading_section_starts_at_a_random_sentence():
 def test_reading_cuts_a_text_without_punctuation():
     lengths = {len(s.split()) for s in _sections([[" ".join(["palabra"] * 25), None]], 10)}
     assert lengths == {10, 15}
+
+
+def test_day_result():
+    done, left, nothing = Step("a", 3, 3), Step("b", 1, 3), Step("c", 0, 0)
+    assert day_result([left, nothing]) is None
+    assert day_result([nothing, nothing]) is None
+    assert day_result([done, left]) is False
+    assert day_result([done, done, nothing]) is True
+    assert day_result([done]) is False  # a single part: never a whole day
+    assert day_result([done, nothing]) is False
+
+
+def test_streaks():
+    days = [date(2026, 12, 30), date(2026, 12, 31), date(2027, 1, 1), date(2027, 1, 3)]
+    assert list(streaks(days).values()) == [1, 2, 3, 1]
+
+
+def test_calendar_starts_on_a_monday():
+    assert calendar_start(date(2026, 12, 30), 0) == date(2026, 12, 28)
+    assert calendar_start(date(2026, 12, 28), 1) == date(2026, 11, 23)

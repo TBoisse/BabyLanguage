@@ -179,17 +179,19 @@ def _incomplete() -> HTTPException:
 async def _correction(
     db: SessionDep,
     account: Account,
+    profile: Profile,
     item: ProgramItem,
     number: int,
     result: Correction,
     max_hints: int = 0,
 ) -> dict:
     """Counts the attempt; the solution is only given once the pass is over."""
-    left = await programs.record_attempt(
-        db, item, number, result.correct, today_for(account), max_hints
-    )
+    today = today_for(account)
+    left = await programs.record_attempt(db, item, number, result.correct, today, max_hints)
     if left is None:
         raise _already_done()
+    if left == 0:
+        await programs.record_day(db, profile, today)
     pieces = result.pieces
     if left and item.kind == ExerciseKind.LISTENING:
         pieces = masked(pieces)
@@ -222,7 +224,7 @@ async def check(
     max_hints = 0
     if item.kind == ExerciseKind.WRITING:
         max_hints = hint_limit(len(await asyncio.to_thread(split_tiles, item.sentence, code)))
-    correction = await _correction(db, account, item, data.number, result, max_hints)
+    correction = await _correction(db, account, profile, item, data.number, result, max_hints)
     return {**correction, "placed": placed}
 
 
@@ -251,7 +253,7 @@ async def speech(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Aucune parole entendue")
     result = await asyncio.to_thread(correct, item.sentence, transcript, profile.source_lang)
     return {
-        **await _correction(db, account, item, number, result),
+        **await _correction(db, account, profile, item, number, result),
         "transcript": transcript,
     }
 
@@ -274,9 +276,11 @@ async def post_pass(
     profile_id: int, item_id: int, data: PassIn, db: SessionDep, account: CurrentAccount
 ):
     """A section of a text was read. Other exercises are recorded by their last answer."""
-    _, item = await _owned_item(db, account, profile_id, item_id)
+    profile, item = await _owned_item(db, account, profile_id, item_id)
     if item.kind != ExerciseKind.READING:
         raise HTTPException(status.HTTP_409_CONFLICT, "Exercice à corriger")
-    if not await programs.record_pass(db, item, data.number, today_for(account)):
+    today = today_for(account)
+    if not await programs.record_pass(db, item, data.number, today):
         raise _already_done()
+    await programs.record_day(db, profile, today)
     return Response(status_code=204)

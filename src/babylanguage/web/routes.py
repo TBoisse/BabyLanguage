@@ -3,7 +3,16 @@
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
@@ -156,7 +165,13 @@ async def logout():
 
 
 @router.get("/")
-async def planning_page(request: Request, db: SessionDep, account: WebAccount, profile: WebProfile):
+async def planning_page(
+    request: Request,
+    db: SessionDep,
+    account: WebAccount,
+    profile: WebProfile,
+    back: Annotated[int, Query(ge=0, le=10_000)] = 0,
+):
     today = today_for(account)
     return render(
         request,
@@ -164,10 +179,9 @@ async def planning_page(request: Request, db: SessionDep, account: WebAccount, p
         nav="planning",
         account=account,
         profile=profile,
-        summary=await planning.account_summary(db, account.id),
         counts=await planning.status_counts(db, profile),
         steps=await programs.training_steps(db, profile, today),
-        agenda=await planning.agenda(db, profile, today, 28),
+        calendar=await planning.calendar(db, account, profile, today, back),
         today=today,
     )
 
