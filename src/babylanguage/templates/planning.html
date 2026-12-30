@@ -54,7 +54,7 @@
         {% endfor %}
       </ul>
       {% endif %}
-      {% if steps | sum(attribute="left") %}<a href="/learn/next" class="btn-accent py-3">S'entraîner</a>
+      {% if steps | sum(attribute="left") %}<a href="/learn" class="btn-accent py-3">S'entraîner</a>
       {% elif steps | sum(attribute="total") %}<p class="text-sm text-accent">Entraînement du jour terminé.</p>
       {% elif not steps %}<a href="/learn" class="btn-ghost py-3">Choisir un programme</a>
       {% else %}<p class="text-sm text-neutral-400">Rien à faire aujourd'hui.</p>{% endif %}

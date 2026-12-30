@@ -2,7 +2,6 @@
 {% from "macros.html" import library_fields, library_pager %}
 {% block title %}Apprendre · BabyLanguage{% endblock %}
 {% block content %}
-{% set left = steps | sum(attribute="left") %}
 <div class="{{ '' if program or choosing else 'mx-auto max-w-xl' }}">
 {% if choosing %}
 {% set enough = usable >= (targets.values() | map(attribute="reading.items") | min) %}
@@ -60,24 +59,10 @@
 <div class="grid grid-cols-1 gap-8 {{ 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start md:gap-16' if program }}">
   <section>
     {% include "partials/learn_intro.html" %}
-    <h2 class="mt-8 mb-2 px-3 font-semibold">Aujourd'hui</h2>
-    <ul class="flex flex-col gap-1">
-      {% for step in steps %}
-      <li><a href="/learn/{{ step.key }}" class="block rounded-lg px-3 py-3 hover:bg-surface">
-        <span class="flex items-baseline justify-between gap-4"><span{% if step.total and not step.left %} class="text-accent"{% endif %}>{{ PART_LABELS[step.key] }}</span>
-        <span class="text-sm tabular-nums {{ 'text-neutral-300' if step.left else 'text-accent' }}">{% if step.total %}{{ step.done }} / {{ step.total }}{% else %}Rien aujourd'hui{% endif %}</span></span>
-        {% if step.total %}<span class="mt-2 block h-1 overflow-hidden rounded-full bg-line" aria-hidden="true"><span class="block h-full bg-accent" style="width:{{ 100 * step.done / step.total }}%"></span></span>{% endif %}
-      </a></li>
-      {% endfor %}
-    </ul>
-    {% if left %}
-    <a href="/learn/next" class="btn-accent mt-4 w-full py-3">S'entraîner</a>
-    {% elif steps | sum(attribute="total") %}
-    <p class="mt-4 px-3 text-sm text-accent">Entraînement du jour terminé.</p>
-    {% endif %}
+    {% include "partials/learn_today.html" %}
   </section>
   {% if program %}
-  <section class="px-3 md:self-center md:px-0">
+  <section class="md:self-center">
     <h2 class="mb-4 font-semibold">{% if day <= duration %}Jour {{ day }} sur {{ duration }}{% else %}Programme de {{ duration }} jours écoulé{% endif %} · {{ LEVEL_LABELS[program.level] }}</h2>
     <dl class="flex flex-col gap-4 text-sm">
       {% for step in steps if step.overall %}

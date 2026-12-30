@@ -1,0 +1,40 @@
+{# Parts of today's training (user's choice among five versions). "buttons" is the one displayed;
+   "gauges" is kept for an A/B test (`_variant` in web/routes.py). A finished part is never a
+   link: its page would only lead back here. #}
+{% from "macros.html" import icon %}
+{% macro what(key, count) -%}
+{%- set s = "s" if count > 1 else "" -%}
+{{ count }} {{ {"vocabulary": "mot" ~ s, "reading": "passage" ~ s ~ " à lire", "listening": "phrase" ~ s ~ " à écouter", "speaking": "phrase" ~ s ~ " à dire", "writing": "phrase" ~ s ~ " à reconstituer"}[key] }}
+{%- endmacro %}
+{% if parts == "buttons" %}
+<h2 class="mt-8 mb-2 font-semibold">Aujourd'hui</h2>
+<ul class="divide-y divide-line border-y border-line">
+  {% for step in steps %}
+  {% set tag = "a" if step.left else "div" %}
+  <li><{{ tag }} {% if step.left %}href="/learn/{{ step.key }}"{% endif %} class="group flex min-h-18 items-center justify-between gap-4 py-3">
+    <span class="min-w-0">
+      <span class="block font-medium">{{ PART_LABELS[step.key] }}</span>
+      <span class="block text-sm tabular-nums text-neutral-400">{% if step.left %}{{ what(step.key, step.left) }}{% elif step.total %}{{ step.done }} / {{ step.total }}{% else %}Rien aujourd'hui{% endif %}</span>
+    </span>
+    {% if step.left %}<span class="btn w-32 shrink-0 border border-accent text-sm text-accent group-hover:bg-accent group-hover:text-primary">{{ "Continuer" if step.done else "Commencer" }}</span>
+    {% elif step.total %}<span class="flex w-32 shrink-0 items-center justify-center gap-2 text-sm text-accent">{{ icon("check", "size-4") }}Terminé</span>{% endif %}
+  </{{ tag }}></li>
+  {% endfor %}
+</ul>
+{% else %}
+<h2 class="mt-8 mb-4 font-semibold">Aujourd'hui</h2>
+<ul class="flex flex-col gap-2">
+  {% for step in steps %}
+  {% set tag = "a" if step.left else "div" %}
+  <li><{{ tag }} {% if step.left %}href="/learn/{{ step.key }}"{% endif %} class="group relative flex min-h-14 items-center gap-4 overflow-hidden rounded-lg px-4 {{ 'bg-neutral-800 transition-colors hover:bg-neutral-700' if step.left else 'text-accent' if step.total else 'text-neutral-500' }}">
+    {% if step.total %}<span class="absolute inset-y-0 left-0 {{ 'bg-accent/35' if step.left else 'bg-accent/15' }}" style="width:{{ 100 * step.done / step.total }}%" aria-hidden="true"></span>{% endif %}
+    <span class="relative w-5 shrink-0 {{ 'group-hover:text-accent' if step.left }}">{% if step.left %}{{ icon("play", "size-5") }}{% elif step.total %}{{ icon("check", "size-5") }}{% endif %}</span>
+    <span class="relative flex-1 font-semibold">{{ PART_LABELS[step.key] }}</span>
+    <span class="relative text-sm tabular-nums">{% if step.total %}{{ step.done }} / {{ step.total }}{% else %}Rien aujourd'hui{% endif %}</span>
+  </{{ tag }}></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if steps | sum(attribute="total") and not steps | sum(attribute="left") %}
+<p class="mt-6 text-sm text-accent">Entraînement du jour terminé.</p>
+{% endif %}

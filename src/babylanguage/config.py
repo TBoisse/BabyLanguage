@@ -27,8 +27,9 @@ class Settings(BaseSettings):
     # Text recognition models (images), downloaded on first use.
     ocr_model_dir: str = "~/.cache/babylanguage-ocr"
 
-    # A/B test of the title and description of the extraction page (web/routes.py).
+    # A/B tests: title and description of the extraction page, parts of today on the learning page.
     extract_intro_ab_test: bool = False
+    learn_parts_ab_test: bool = False
 
 
 @lru_cache

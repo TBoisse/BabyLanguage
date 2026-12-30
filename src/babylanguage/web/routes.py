@@ -270,17 +270,17 @@ async def word_rows_partial(
 # --- Extraction --------------------------------------------------------------------------
 
 
-# Title and description of the extraction page: the first one is displayed to everybody, or
-# each account always gets the same one of the three during the A/B test.
+# Variants for A/B tests: title and description of the extraction page, parts of today's
+# training on the learning page.
 EXTRACT_INTROS = ("steps", "numbers", "example")
+LEARN_PARTS = ("buttons", "gauges")
 
 
-def _extract_intro(account_id: int, preview: str) -> str:
-    if preview in EXTRACT_INTROS:
+def _variant(variants: tuple[str, ...], account_id: int, preview: str, testing: bool) -> str:
+    """The first variant for everybody; during the test, always the same one for an account."""
+    if preview in variants:
         return preview
-    if get_settings().extract_intro_ab_test:
-        return EXTRACT_INTROS[account_id % len(EXTRACT_INTROS)]
-    return EXTRACT_INTROS[0]
+    return variants[account_id % len(variants)] if testing else variants[0]
 
 
 def _source_type(value: str) -> SourceType | None:
@@ -298,7 +298,9 @@ async def extract_page(
     page: int = 1,
     intro: str = "",  # preview of a variant
 ):
-    intro = _extract_intro(profile.account_id, intro)
+    intro = _variant(
+        EXTRACT_INTROS, profile.account_id, intro, get_settings().extract_intro_ab_test
+    )
     source_type = _source_type(source)
     return render(
         request,
@@ -454,6 +456,7 @@ async def learn_page(
     source: str = "",
     q: str = "",
     page: int = 1,
+    parts: str = "",  # preview of a variant
 ):
     today = today_for(account)
     program = await programs.get_program(db, profile)
@@ -483,6 +486,7 @@ async def learn_page(
         reading_words=READING_WORDS,
         level=level,
         error=error,
+        parts=_variant(LEARN_PARTS, account.id, parts, get_settings().learn_parts_ab_test),
         **choice,
     )
 
@@ -507,14 +511,6 @@ async def program_start(
 async def program_stop(db: SessionDep, profile: WebProfile):
     await programs.delete_program(db, profile)
     return RedirectResponse("/learn", status_code=303)
-
-
-@router.get("/learn/next")
-async def learn_next(db: SessionDep, account: WebAccount, profile: WebProfile):
-    """First unfinished part of today's training, or the summary once everything is done."""
-    steps = await programs.training_steps(db, profile, today_for(account))
-    step = next((s for s in steps if s.left), None)
-    return RedirectResponse(f"/learn/{step.key}" if step else "/learn", status_code=303)
 
 
 @router.get("/learn/vocabulary")
