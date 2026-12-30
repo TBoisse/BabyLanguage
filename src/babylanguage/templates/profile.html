@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% from "macros.html" import language_pair %}
 {% block title %}Profil · BabyLanguage{% endblock %}
-{% macro pair(p) %}{{ LANGUAGES[p.source_lang].name }} <span class="text-neutral-500">→ {{ LANGUAGES[p.target_lang].name }}</span>{% endmacro %}
+{% macro pair(p) %}{{ language_pair(LANGUAGES[p.source_lang].name, LANGUAGES[p.target_lang].name) }}{% endmacro %}
 {% block content %}
 {% set states = [("known", "bg-accent", "appris"), ("learning", "bg-yellow-400", "en cours"), ("to_learn", "bg-orange-500", "à apprendre"), ("seen", "bg-red-500", "vus")] %}
 <div class="grid gap-8 {{ 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:gap-12' if profile else 'mx-auto max-w-xl' }}">

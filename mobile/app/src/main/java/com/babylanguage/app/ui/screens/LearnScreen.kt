@@ -76,6 +76,7 @@ import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.PageLoading
 import com.babylanguage.app.ui.components.PageTitle
 import com.babylanguage.app.ui.components.Pager
+import com.babylanguage.app.ui.components.ProgressLine
 import com.babylanguage.app.ui.components.SEARCH_DELAY
 import com.babylanguage.app.ui.components.Shape12
 import com.babylanguage.app.ui.components.Shape8
@@ -209,21 +210,24 @@ private fun TodayParts(steps: List<Step>, nav: NavHostController) {
     SectionTitle("Aujourd'hui", Modifier.padding(start = 12.dp, top = 32.dp, bottom = 8.dp))
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         steps.forEach { step ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(Shape8)
-                    .clickable { nav.openPart(step.key) }
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                Modifier.fillMaxWidth().clip(Shape8).clickable { nav.openPart(step.key) }.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(Part.of(step.key)?.label ?: step.key, color = if (step.finished) Palette.accent else Palette.text, modifier = Modifier.weight(1f))
-                Text(
-                    if (step.total > 0) "${step.done} / ${step.total}" else "Rien aujourd'hui",
-                    color = if (step.left > 0) Palette.text else Palette.accent,
-                    fontSize = 14.sp,
-                )
+                Row {
+                    Text(
+                        Part.of(step.key)?.label ?: step.key,
+                        color = if (step.finished) Palette.accent else Palette.text,
+                        modifier = Modifier.weight(1f).alignByBaseline(),
+                    )
+                    Text(
+                        if (step.total > 0) "${step.done} / ${step.total}" else "Rien aujourd'hui",
+                        color = if (step.left > 0) Palette.text else Palette.accent,
+                        fontSize = 14.sp,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                }
+                if (step.total > 0) ProgressLine(step.done.toFloat() / step.total)
             }
         }
     }

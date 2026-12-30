@@ -77,10 +77,10 @@
     @apply opacity-40;
   }
 
-  /* Annotated text: same colours and square corners, lighter than the blocks (words in running text);
-     a hidden word is not coloured. */
+  /* Annotated text: same colours, lighter than the blocks (words in running text)
+     and rounded, also where a word is cut by the end of a line; a hidden word is not coloured. */
   .word-chip {
-    @apply cursor-pointer px-0.5 hover:outline hover:outline-1 hover:outline-neutral-500;
+    @apply cursor-pointer rounded box-decoration-clone px-0.5 hover:outline hover:outline-1 hover:outline-neutral-500;
   }
   .word-chip[data-state="seen"] {
     @apply bg-red-500/45;

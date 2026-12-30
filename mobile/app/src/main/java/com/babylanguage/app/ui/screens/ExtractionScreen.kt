@@ -9,6 +9,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
@@ -44,11 +46,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.babylanguage.app.data.Api
+import com.babylanguage.app.data.Extraction
 import com.babylanguage.app.data.ExtractionDetail
 import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.AnnotatedText
+import com.babylanguage.app.ui.components.AppIcon
+import com.babylanguage.app.ui.components.Arrow
 import com.babylanguage.app.ui.components.Card
 import com.babylanguage.app.ui.components.Chip
 import com.babylanguage.app.ui.components.Empty
@@ -65,6 +70,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okio.source
 
 @Composable
 fun ExtractionScreen(session: Session, nav: NavHostController, id: Int) {
@@ -125,9 +131,9 @@ fun ExtractionScreen(session: Session, nav: NavHostController, id: Int) {
                 Row(
                     Modifier.padding(bottom = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("←", color = Palette.faint, modifier = Modifier.clickable(onClickLabel = "Retour") { nav.popBackStack() }.padding(vertical = 8.dp, horizontal = 4.dp))
+                    Box(Modifier.offset(x = (-12).dp)) { Arrow(AppIcon.Back, "Retour aux extractions", color = Palette.accent) { nav.popBackStack() } }
                     BasicTextField(
                         value = title.orEmpty(),
                         onValueChange = { title = it.take(255) },
@@ -136,7 +142,7 @@ fun ExtractionScreen(session: Session, nav: NavHostController, id: Int) {
                         cursorBrush = SolidColor(Palette.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                        modifier = Modifier.weight(1f).onFocusChanged { if (!it.isFocused) saveTitle() },
+                        modifier = Modifier.weight(1f).offset(x = (-12).dp).onFocusChanged { if (!it.isFocused) saveTitle() },
                         decorationBox = { inner ->
                             if (title.isNullOrEmpty()) {
                                 Text(detail?.title.orEmpty(), color = Palette.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

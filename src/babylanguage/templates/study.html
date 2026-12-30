@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% from "macros.html" import back_link %}
 {% block title %}Vocabulaire · BabyLanguage{% endblock %}
 {% block content %}
 <div id="study" class="mx-auto flex min-h-[calc(100dvh-12.25rem)] max-w-xl flex-col md:min-h-[70dvh]">
   <div class="flex items-center gap-1 text-sm text-neutral-400">
-    <a href="/learn" class="-my-3 -ml-3 grid size-11 place-items-center text-xl text-accent hover:text-neutral-100" aria-label="Tous les entraînements">←</a>
+    {{ back_link("/learn", "Tous les entraînements") }}
     <span class="flex-1">{{ PART_LABELS["vocabulary"] }}</span>
     <span id="study-count" class="tabular-nums"></span>
   </div>

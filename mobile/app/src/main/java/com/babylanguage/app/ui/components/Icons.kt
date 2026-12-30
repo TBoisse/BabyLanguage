@@ -26,6 +26,8 @@ enum class AppIcon(val strokes: List<String>, val dots: List<String> = emptyList
     Learn(listOf("m12 2 10 5-10 5L2 7z", "m2 17 10 5 10-5", "m2 12 10 5 10-5")),
     Profile(listOf(circle(12f, 8f, 4f), "M4 21a8 8 0 0 1 16 0")),
     More(emptyList(), listOf(circle(5f, 12f, 1.2f), circle(12f, 12f, 1.2f), circle(19f, 12f, 1.2f))),
+    Back(listOf("M19 12H5M12 19l-7-7 7-7")),
+    Forward(listOf("M5 12h14M12 5l7 7-7 7")),
     Search(listOf(circle(11f, 11f, 7f), "m21 21-4.3-4.3")),
     ;
 

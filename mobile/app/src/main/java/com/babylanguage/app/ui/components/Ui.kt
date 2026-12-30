@@ -7,6 +7,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,24 +22,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +69,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.babylanguage.app.R
 import com.babylanguage.app.ui.Palette
-import androidx.compose.material3.Button as MaterialButton
+import kotlin.math.max
+import okio.source
 
 val Shape8 = RoundedCornerShape(8.dp)
 val Shape12 = RoundedCornerShape(12.dp)
@@ -298,8 +302,19 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
     }
 }
 
+/** "Espagnol → Français", the second language greyed. The arrow is an icon: the one of the font is not
+ *  centered on the text. */
 @Composable
-fun Arrow(symbol: String, label: String, enabled: Boolean = true, color: Color = Palette.muted, onClick: () -> Unit) {
+fun LanguagePair(source: String, target: String, modifier: Modifier = Modifier, fontWeight: FontWeight? = null) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(source, color = Palette.text, fontWeight = fontWeight)
+        LineIcon(AppIcon.Forward, Palette.faint, 16.dp, "vers")
+        Text(target, color = Palette.faint, fontWeight = fontWeight)
+    }
+}
+
+@Composable
+fun Arrow(icon: AppIcon, label: String, enabled: Boolean = true, color: Color = Palette.muted, onClick: () -> Unit) {
     Box(
         Modifier
             .size(44.dp)
@@ -308,7 +323,7 @@ fun Arrow(symbol: String, label: String, enabled: Boolean = true, color: Color =
             .clickable(enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Text(symbol, color = color, fontSize = 20.sp, modifier = Modifier.offset(y = (-2).dp)) } // drawn low in its line
+    ) { LineIcon(icon, color, 20.dp) }
 }
 
 /** Top of a part of the training: way back, name, progress of the day. */
@@ -316,7 +331,7 @@ fun Arrow(symbol: String, label: String, enabled: Boolean = true, color: Color =
 fun PartHeader(label: String, done: Int, total: Int, onBack: () -> Unit) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.offset(x = (-12).dp)) { Arrow("←", "Tous les entraînements", color = Palette.accent, onClick = onBack) }
+            Box(Modifier.offset(x = (-12).dp)) { Arrow(AppIcon.Back, "Tous les entraînements", color = Palette.accent, onClick = onBack) }
             Text(label, color = Palette.muted, fontSize = 14.sp, modifier = Modifier.weight(1f).offset(x = (-8).dp))
             if (total > 0) Text("$done / $total", color = Palette.muted, fontSize = 14.sp)
         }

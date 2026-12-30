@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.LinkAnnotation
@@ -97,14 +98,14 @@ fun AnnotatedText(detail: ExtractionDetail, onWord: (Word) -> Unit) {
                 blocks.forEach { (lemmaId, rect) ->
                     // A hidden word is not coloured in the text.
                     val state = byId[lemmaId]?.state?.takeIf { it !in off } ?: return@forEach
-                    textBackground(state)?.let { drawRect(it, rect.topLeft, rect.size) }
+                    textBackground(state)?.let { drawRoundRect(it, rect.topLeft, rect.size, CornerRadius(4.dp.toPx())) }
                 }
             },
         )
     }
 }
 
-/** Square-cornered blocks behind the words, one per line they are on, as high as the characters: a
+/** Blocks behind the words, one per line they are on, as high as the characters: a
  *  background set on the text itself would fill the whole height of the line. */
 private fun blocks(layout: TextLayoutResult, marks: List<Mark>, size: Float, margin: Float): List<Pair<Int, Rect>> = buildList {
     marks.forEachIndexed { i, mark ->

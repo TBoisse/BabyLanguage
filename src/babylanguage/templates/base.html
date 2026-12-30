@@ -30,7 +30,7 @@
       </a>
       {% endfor %}
       {% if profile %}
-      <a href="/profile" class="ml-auto rounded-lg border border-line px-3 py-2 text-xs uppercase tracking-wide text-neutral-400 hover:text-neutral-100">{{ profile.source_lang }} → {{ profile.target_lang }}</a>
+      <a href="/profile" class="ml-auto inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs uppercase tracking-wide text-neutral-400 hover:text-neutral-100">{{ profile.source_lang }} {{ icon("forward", "size-[1em]") }}<span class="sr-only">vers</span> {{ profile.target_lang }}</a>
       {% endif %}
     </nav>
   </header>

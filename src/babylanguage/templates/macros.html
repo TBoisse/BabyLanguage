@@ -14,8 +14,23 @@
   <circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>
 {%- elif name == "search" -%}
   <circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
+{%- elif name == "back" -%}
+  <path d="M19 12H5M12 19l-7-7 7-7"/>
+{%- elif name == "forward" -%}
+  <path d="M5 12h14M12 5l7 7-7 7"/>
 {%- endif -%}
 </svg>
+{%- endmacro %}
+
+{# "Espagnol → Français", the second language greyed. The arrow is an icon: the one of the fonts is not
+   centered on the text. #}
+{% macro language_pair(source, target) -%}
+<span class="inline-flex items-center gap-1">{{ source }} <span class="inline-flex items-center gap-1 text-neutral-500">{{ icon("forward", "size-[1em]") }}<span class="sr-only">vers</span> {{ target }}</span></span>
+{%- endmacro %}
+
+{# Way back to the previous page. #}
+{% macro back_link(href, label) -%}
+<a href="{{ href }}" class="-my-3 -ml-3 grid size-11 shrink-0 place-items-center text-accent hover:text-neutral-100" aria-label="{{ label }}">{{ icon("back", "size-5") }}</a>
 {%- endmacro %}
 
 {# Title of a page and, in the call block, its description. #}
@@ -89,10 +104,10 @@
 {% macro library_pager(library, source, q) -%}
 {% if library.pages > 1 %}
 <nav class="-ml-3 flex items-center tabular-nums text-neutral-400" aria-label="Pages">
-  {% for target, arrow, label in [(library.page - 1, "←", "Page précédente"), (library.page + 1, "→", "Page suivante")] %}
+  {% for target, arrow, label in [(library.page - 1, "back", "Page précédente"), (library.page + 1, "forward", "Page suivante")] %}
   {% if loop.last %}<span>{{ library.page }} / {{ library.pages }}</span>{% endif %}
-  {% if 1 <= target <= library.pages %}<a href="?{{ {"source": source, "q": q, "page": target} | urlencode }}" data-page="{{ arrow }}" aria-label="{{ label }}" class="grid size-11 place-items-center text-base hover:text-neutral-100">{{ arrow }}</a>
-  {% else %}<span class="grid size-11 place-items-center text-base opacity-30" aria-hidden="true">{{ arrow }}</span>{% endif %}
+  {% if 1 <= target <= library.pages %}<a href="?{{ {"source": source, "q": q, "page": target} | urlencode }}" data-page="{{ arrow }}" aria-label="{{ label }}" class="grid size-11 place-items-center hover:text-neutral-100">{{ icon(arrow, "size-5") }}</a>
+  {% else %}<span class="grid size-11 place-items-center opacity-30" aria-hidden="true">{{ icon(arrow, "size-5") }}</span>{% endif %}
   {% endfor %}
 </nav>
 {% endif %}

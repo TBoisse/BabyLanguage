@@ -65,10 +65,12 @@ import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.openPart
 import com.babylanguage.app.openTab
 import com.babylanguage.app.ui.Palette
+import com.babylanguage.app.ui.components.AppIcon
 import com.babylanguage.app.ui.components.Arrow
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.Card
 import com.babylanguage.app.ui.components.ErrorText
+import com.babylanguage.app.ui.components.LanguagePair
 import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.PageLoading
@@ -143,10 +145,10 @@ fun PlanningScreen(session: Session, nav: NavHostController) {
 private fun Weeks(calendar: Calendar, onBack: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Arrow("←", "Semaines précédentes", calendar.hasPrevious) { onBack(calendar.back + 1) }
+            Arrow(AppIcon.Back, "Semaines précédentes", calendar.hasPrevious) { onBack(calendar.back + 1) }
             val (first, last) = LocalDate.parse(calendar.days.first().day) to LocalDate.parse(calendar.days.last().day)
             Text("${shortDate(first)} – ${shortDate(last)}", color = Palette.muted, fontSize = 14.sp)
-            Arrow("→", "Semaines suivantes", calendar.back > 0) { onBack(calendar.back - 1) }
+            Arrow(AppIcon.Forward, "Semaines suivantes", calendar.back > 0) { onBack(calendar.back - 1) }
         }
         if (calendar.streak > 0) {
             Text(daysInARow(calendar.streak), color = Palette.accent, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
@@ -232,7 +234,7 @@ private fun Today(session: Session, profile: Profile, planning: Planning, nav: N
     Card(Modifier.padding(top = 24.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(pairLabel(session, profile), color = Palette.text, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).alignByBaseline())
+                LanguagePair(session.languageName(profile.sourceLang), session.languageName(profile.targetLang), Modifier.weight(1f).alignByBaseline(), FontWeight.Medium)
                 if (steps.isNotEmpty()) Text("Aujourd'hui", color = Palette.accent, fontSize = 14.sp, modifier = Modifier.alignByBaseline())
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

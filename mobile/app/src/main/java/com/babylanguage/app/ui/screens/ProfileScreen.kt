@@ -39,12 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babylanguage.app.data.Api
@@ -61,6 +58,7 @@ import com.babylanguage.app.ui.components.Confirmation
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Input
 import com.babylanguage.app.ui.components.Label
+import com.babylanguage.app.ui.components.LanguagePair
 import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.Select
 import com.babylanguage.app.ui.components.StateCount
@@ -78,11 +76,9 @@ private val STATES = listOf(
     Triple(Status.SEEN, Palette.strongRed, "vus"),
 )
 
-/** "Espagnol → Français", the second language greyed. */
-fun pairLabel(session: Session, p: Profile) = buildAnnotatedString {
-    append(session.languageName(p.sourceLang))
-    withStyle(SpanStyle(color = Palette.faint)) { append(" → ${session.languageName(p.targetLang)}") }
-}
+@Composable
+private fun ProfilePair(session: Session, p: Profile, modifier: Modifier) =
+    LanguagePair(session.languageName(p.sourceLang), session.languageName(p.targetLang), modifier)
 
 @Composable
 fun ProfileScreen(session: Session) {
@@ -120,7 +116,7 @@ fun ProfileScreen(session: Session) {
             ErrorText(error)
             if (profile != null) {
                 Words(session, profile, counts[profile.id].orEmpty()) {
-                    val pair = pairLabel(session, profile).text
+                    val pair = "${session.languageName(profile.sourceLang)} → ${session.languageName(profile.targetLang)}"
                     asked = Confirmation(
                         "Supprimer le profil $pair ?",
                         "Ses extractions et toute sa progression seront perdues.",
@@ -164,7 +160,7 @@ private fun TextAction(label: String, color: Color, modifier: Modifier = Modifie
 @Composable
 private fun Words(session: Session, profile: Profile, counts: Map<String, Int>, onDelete: () -> Unit) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(pairLabel(session, profile), color = Palette.text, modifier = Modifier.alignByBaseline())
+        ProfilePair(session, profile, Modifier.alignByBaseline())
         TextAction("Supprimer le profil", Palette.faint, Modifier.alignByBaseline(), onDelete)
     }
     val known = counts[Status.KNOWN] ?: 0
@@ -290,7 +286,7 @@ private fun Languages(session: Session, counts: Map<Int, Map<String, Int>>) {
                 Modifier.fillMaxWidth().clickable { session.selectProfile(p.id) }.heightIn(min = 44.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(pairLabel(session, p), color = Palette.text, modifier = Modifier.weight(1f))
+                ProfilePair(session, p, Modifier.weight(1f))
                 Text("${counts[p.id]?.get(Status.KNOWN) ?: 0} appris", color = Palette.muted, fontSize = 14.sp)
             }
         }

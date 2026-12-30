@@ -17,8 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.babylanguage.app.data.Images
 import com.babylanguage.app.ui.Palette
 import java.net.URLEncoder
+import okio.source
 
 val SOURCE_LABELS = mapOf("text" to "Texte", "youtube" to "YouTube", "video" to "Vidéo", "images" to "Images")
 
@@ -54,8 +56,8 @@ fun LibraryFilters(query: String, source: String, onDone: () -> Unit, onChange: 
 fun Pager(page: Int, pages: Int, onPage: (Int) -> Unit) {
     if (pages <= 1) return
     Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
-        Arrow("←", "Page précédente", page > 1) { onPage(page - 1) }
+        Arrow(AppIcon.Back, "Page précédente", page > 1) { onPage(page - 1) }
         Text("$page / $pages", color = Palette.muted, fontSize = 14.sp)
-        Arrow("→", "Page suivante", page < pages) { onPage(page + 1) }
+        Arrow(AppIcon.Forward, "Page suivante", page < pages) { onPage(page + 1) }
     }
 }

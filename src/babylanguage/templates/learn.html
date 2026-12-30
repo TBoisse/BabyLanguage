@@ -63,9 +63,10 @@
     <h2 class="mt-8 mb-2 px-3 font-semibold">Aujourd'hui</h2>
     <ul class="flex flex-col gap-1">
       {% for step in steps %}
-      <li><a href="/learn/{{ step.key }}" class="flex min-h-12 items-center justify-between gap-4 rounded-lg px-3 hover:bg-surface">
-        <span{% if step.total and not step.left %} class="text-accent"{% endif %}>{{ PART_LABELS[step.key] }}</span>
-        <span class="text-sm tabular-nums {{ 'text-neutral-300' if step.left else 'text-accent' }}">{% if step.total %}{{ step.done }} / {{ step.total }}{% else %}Rien aujourd'hui{% endif %}</span>
+      <li><a href="/learn/{{ step.key }}" class="block rounded-lg px-3 py-3 hover:bg-surface">
+        <span class="flex items-baseline justify-between gap-4"><span{% if step.total and not step.left %} class="text-accent"{% endif %}>{{ PART_LABELS[step.key] }}</span>
+        <span class="text-sm tabular-nums {{ 'text-neutral-300' if step.left else 'text-accent' }}">{% if step.total %}{{ step.done }} / {{ step.total }}{% else %}Rien aujourd'hui{% endif %}</span></span>
+        {% if step.total %}<span class="mt-2 block h-1 overflow-hidden rounded-full bg-line" aria-hidden="true"><span class="block h-full bg-accent" style="width:{{ 100 * step.done / step.total }}%"></span></span>{% endif %}
       </a></li>
       {% endfor %}
     </ul>
