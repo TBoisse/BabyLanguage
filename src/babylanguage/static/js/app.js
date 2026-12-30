@@ -596,10 +596,12 @@ if (study && profileId) {
     if (!state?.card || !revealed || busy) return;
     busy = true;
     try {
-      render(await api(`/profiles/${profileId}/study/items/${state.card.item_id}`, {
+      const data = await api(`/profiles/${profileId}/study/items/${state.card.item_id}`, {
         method: "POST",
         body: JSON.stringify({ rating }),
-      }));
+      });
+      if (data.card) render(data);
+      else window.location.replace("/learn"); // stack finished: back to all the parts
     } catch (error) {
       toast(error.message);
       render(await api(`/profiles/${profileId}/study`));
@@ -614,7 +616,7 @@ if (study && profileId) {
     button.addEventListener("click", () => rate(button.dataset.rating));
   }
   document.addEventListener("keydown", (event) => {
-    if (event.target.matches("input, textarea, select")) return;
+    if (event.target.matches("input, textarea, select, a")) return;
     if (event.key === " " || event.key === "Enter") { event.preventDefault(); reveal(); }
     const rating = { 1: "again", 2: "hard", 3: "good", 4: "easy" }[event.key];
     if (rating) rate(rating);
@@ -625,22 +627,59 @@ if (study && profileId) {
 
 /* --- Training program ------------------------------------------------------------------ */
 
-// Choice of the texts: exactly as many as the level asks for.
+// Choice of the texts: exactly as many as the level asks for. The list only shows one page, so
+// the chosen texts are kept apart, as the hidden fields sent to the server (`#chosen-texts`).
 const programTexts = document.getElementById("program-texts");
-const startProgram = programTexts?.querySelector("button");
-if (startProgram) {
-  const boxes = [...programTexts.querySelectorAll("input[name=ids]")];
+if (programTexts) {
+  const list = document.getElementById("text-list");
+  const chosen = document.getElementById("chosen-texts");
+  const start = programTexts.querySelector("button[type=submit]");
+  const levels = document.querySelectorAll("input[name=level]");
+  const field = (id) => chosen.querySelector(`[value="${id}"]`);
+
   const refresh = () => {
-    const count = Number(programTexts.querySelector("input[name=level]:checked").dataset.count);
+    const count = Number([...levels].find((l) => l.checked).dataset.count);
+    const n = chosen.children.length;
     document.getElementById("text-count").textContent = count;
-    const n = boxes.filter((b) => b.checked).length;
-    for (const box of boxes) box.disabled = n >= count && !box.checked;
-    startProgram.disabled = n !== count;
-    startProgram.textContent = n === count ? "Commencer" : `${n} / ${count}`;
+    for (const box of list.querySelectorAll("[data-text]")) {
+      box.checked = Boolean(field(box.dataset.text));
+      box.disabled = n >= count && !box.checked;
+    }
+    start.disabled = n !== count;
+    start.textContent = n === count ? "Commencer le programme" : `${n} / ${count} textes`;
   };
-  programTexts.addEventListener("change", refresh);
-  programTexts.addEventListener("submit", () => { startProgram.disabled = true; });
-  window.addEventListener("pageshow", refresh); // also after "back" (restored checkboxes)
+
+  list.addEventListener("change", ({ target }) => {
+    const { text } = target.dataset;
+    if (target.checked) {
+      const added = document.createElement("input");
+      Object.assign(added, { type: "hidden", name: "ids", value: text });
+      chosen.append(added);
+    } else {
+      field(text)?.remove();
+    }
+    refresh();
+  });
+  for (const level of levels) level.addEventListener("change", refresh);
+
+  let arrow = null; // page link followed, focused again once the page is turned
+  const load = partLoader(list, () => {
+    refresh();
+    if (arrow) (list.querySelector(`[data-page="${arrow}"]`) ?? list.querySelector("[data-page]"))?.focus({ preventScroll: true });
+    arrow = null;
+  });
+  const filters = document.getElementById("text-filters");
+  onFilter(filters, () => { arrow = null; load(filterParams(filters)); });
+  list.addEventListener("click", (event) => {
+    const page = event.target.closest("[data-page]");
+    if (!page || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    arrow = page.dataset.page;
+    load(new URL(page.href).searchParams);
+  });
+
+  programTexts.addEventListener("submit", () => { start.disabled = true; });
+  window.addEventListener("pageshow", refresh); // also after "back"
 }
 
 const exercise = document.getElementById("exercise");

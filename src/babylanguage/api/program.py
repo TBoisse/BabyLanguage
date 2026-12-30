@@ -42,10 +42,10 @@ from babylanguage.training import (
 # Parts of the training, in the order they are done.
 PART_LABELS = {
     "vocabulary": "Vocabulaire",
-    ExerciseKind.READING.value: "Lecture",
-    ExerciseKind.LISTENING.value: "Compréhension orale",
-    ExerciseKind.SPEAKING.value: "Expression orale",
-    ExerciseKind.WRITING.value: "Expression écrite",
+    ExerciseKind.READING.value: "Lire",
+    ExerciseKind.LISTENING.value: "Écoute",
+    ExerciseKind.SPEAKING.value: "Parler",
+    ExerciseKind.WRITING.value: "Reconstruire",
 }
 
 # Levels of the training program, from the easiest to the hardest.

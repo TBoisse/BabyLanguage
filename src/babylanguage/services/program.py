@@ -3,12 +3,12 @@ start, in quantities set by the level."""
 
 import asyncio
 import random
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from itertools import chain, zip_longest
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -94,22 +94,30 @@ async def get_program(db: AsyncSession, profile: Profile) -> Program | None:
     return await db.scalar(select(Program).where(Program.profile_id == profile.id))
 
 
-def _usable_texts(profile: Profile):
+def usable_texts(profile: Profile) -> tuple[ColumnElement[bool], ...]:
+    """Conditions on the extractions a program can use."""
     return (
-        select(Extraction)
-        .where(
-            Extraction.profile_id == profile.id,
-            Extraction.status == ExtractionStatus.DONE,
-            Extraction.segments.is_not(None),
-        )
-        .order_by(Extraction.created_at.desc())
+        Extraction.profile_id == profile.id,
+        Extraction.status == ExtractionStatus.DONE,
+        Extraction.segments.is_not(None),
     )
 
 
-async def candidates(db: AsyncSession, profile: Profile) -> list[Candidate]:
-    """Analysed texts the user can choose from."""
-    texts = (await db.scalars(_usable_texts(profile))).all()
+async def count_usable(db: AsyncSession, profile: Profile) -> int:
+    return await db.scalar(select(func.count(Extraction.id)).where(*usable_texts(profile))) or 0
 
+
+async def candidates(
+    db: AsyncSession, profile: Profile, ids: Iterable[int] | None = None
+) -> list[Candidate]:
+    """Analysed texts the user can choose from, optionally only some of them."""
+    query = select(Extraction).where(*usable_texts(profile)).order_by(Extraction.created_at.desc())
+    if ids is not None:
+        query = query.where(Extraction.id.in_(set(ids)))
+    return await as_candidates(profile, (await db.scalars(query)).all())
+
+
+async def as_candidates(profile: Profile, texts: Sequence[Extraction]) -> list[Candidate]:
     def count() -> list[Candidate]:
         return [
             Candidate(
@@ -146,7 +154,13 @@ async def create_program(
     targets = TARGETS[level]
     text_count = targets[ExerciseKind.READING].items
     ids = set(extraction_ids)
-    texts = (await db.scalars(_usable_texts(profile).where(Extraction.id.in_(ids)))).all()
+    texts = (
+        await db.scalars(
+            select(Extraction)
+            .where(*usable_texts(profile), Extraction.id.in_(ids))
+            .order_by(Extraction.created_at.desc())
+        )
+    ).all()
     if len(ids) != text_count or len(texts) != text_count:
         raise ProgramError(f"Choisir {text_count} textes analysés.")
     code = profile.source_lang

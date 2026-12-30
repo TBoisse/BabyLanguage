@@ -47,7 +47,7 @@
       <ul class="flex flex-col gap-4 md:gap-6">
         {% for step in steps if step.total %}
         <li><a href="/learn/{{ step.key }}" class="block hover:text-accent">
-          <span class="flex justify-between gap-3"><span>{{ PART_LABELS[step.key] }}</span><span class="text-sm tabular-nums {{ 'text-neutral-400' if step.left else 'text-accent' }}">{{ step.done }} / {{ step.total }}</span></span>
+          <span class="flex justify-between gap-3"><span{% if step.total and not step.left %} class="text-accent"{% endif %}>{{ PART_LABELS[step.key] }}</span><span class="text-sm tabular-nums {{ 'text-neutral-400' if step.left else 'text-accent' }}">{{ step.done }} / {{ step.total }}</span></span>
           <span class="mt-2 block h-1 overflow-hidden rounded-full bg-line"><span class="block h-full bg-accent" style="width:{{ 100 * step.done / step.total }}%"></span></span>
         </a></li>
         {% endfor %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import icon %}
+{% from "macros.html" import library_fields, library_pager %}
 {% block title %}Extraire · BabyLanguage{% endblock %}
 {% block content %}
 {% set src = LANGUAGES[profile.source_lang] %}
@@ -8,32 +8,13 @@
   <section class="min-w-0" aria-label="Bibliothèque">
   {% if library.items or source or q %}
   <form id="library-filters" method="get" class="mb-2 flex flex-wrap gap-2">
-    <label class="relative min-w-48 flex-1">
-      <span class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-neutral-500">{{ icon("search", "size-4") }}</span>
-      <input name="q" value="{{ q }}" placeholder="Titre ou passage" aria-label="Rechercher une extraction" autocomplete="off" class="w-full pl-8">
-    </label>
-    <div class="flex max-w-full gap-1 overflow-x-auto text-sm">
-      {% for value, label in [("", "Tous"), ("text", "Texte"), ("youtube", "YouTube"), ("video", "Vidéo"), ("images", "Images")] %}
-      <label class="relative cursor-pointer">
-        <input type="radio" name="source" value="{{ value }}" class="peer sr-only" {% if source == value %}checked{% endif %}>
-        <span class="block rounded-lg border border-line px-3 py-2 whitespace-nowrap text-neutral-400 peer-checked:border-accent peer-checked:text-accent">{{ label }}</span>
-      </label>
-      {% endfor %}
-    </div>
+    {{ library_fields(source, q) }}
   </form>
   {% endif %}
   <form id="history" method="post" action="/extract/delete">
     {% if library.items %}
     <div class="mb-2 flex min-h-11 items-center gap-2 text-sm">
-      {% if library.pages > 1 %}
-      <nav class="-ml-3 flex items-center tabular-nums text-neutral-400" aria-label="Pages">
-        {% for target, arrow, label in [(library.page - 1, "←", "Page précédente"), (library.page + 1, "→", "Page suivante")] %}
-        {% if loop.last %}<span>{{ library.page }} / {{ library.pages }}</span>{% endif %}
-        {% if 1 <= target <= library.pages %}<a href="?{{ {"source": source, "q": q, "page": target} | urlencode }}" data-page="{{ arrow }}" aria-label="{{ label }}" class="grid size-11 place-items-center text-base hover:text-neutral-100">{{ arrow }}</a>
-        {% else %}<span class="grid size-11 place-items-center text-base opacity-30" aria-hidden="true">{{ arrow }}</span>{% endif %}
-        {% endfor %}
-      </nav>
-      {% endif %}
+      {{ library_pager(library, source, q) }}
       <span class="flex-1"></span>
       <button type="button" data-select-start class="text-neutral-400 hover:text-neutral-100">Sélectionner</button>
       <button type="button" data-select-cancel class="hidden text-neutral-400 hover:text-neutral-100">Annuler</button>

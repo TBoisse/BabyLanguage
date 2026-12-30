@@ -68,3 +68,32 @@
   </div>
 </div>
 {%- endmacro %}
+
+{# Search and source of the texts, inside a GET form (extraction library, choice of a program). #}
+{% macro library_fields(source, q) -%}
+<label class="relative min-w-48 flex-1">
+  <span class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-neutral-500">{{ icon("search", "size-4") }}</span>
+  <input name="q" value="{{ q }}" placeholder="Titre ou passage" aria-label="Rechercher un texte" autocomplete="off" class="w-full pl-8">
+</label>
+<div class="flex max-w-full gap-1 overflow-x-auto text-sm">
+  {% for value, label in [("", "Tous"), ("text", "Texte"), ("youtube", "YouTube"), ("video", "Vidéo"), ("images", "Images")] %}
+  <label class="relative cursor-pointer">
+    <input type="radio" name="source" value="{{ value }}" class="peer sr-only" {% if source == value %}checked{% endif %}>
+    <span class="block rounded-lg border border-line px-3 py-2 whitespace-nowrap text-neutral-400 peer-checked:border-accent peer-checked:text-accent">{{ label }}</span>
+  </label>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{# Arrows between the pages of a `LibraryPage`, followed in place by `partLoader`. #}
+{% macro library_pager(library, source, q) -%}
+{% if library.pages > 1 %}
+<nav class="-ml-3 flex items-center tabular-nums text-neutral-400" aria-label="Pages">
+  {% for target, arrow, label in [(library.page - 1, "←", "Page précédente"), (library.page + 1, "→", "Page suivante")] %}
+  {% if loop.last %}<span>{{ library.page }} / {{ library.pages }}</span>{% endif %}
+  {% if 1 <= target <= library.pages %}<a href="?{{ {"source": source, "q": q, "page": target} | urlencode }}" data-page="{{ arrow }}" aria-label="{{ label }}" class="grid size-11 place-items-center text-base hover:text-neutral-100">{{ arrow }}</a>
+  {% else %}<span class="grid size-11 place-items-center text-base opacity-30" aria-hidden="true">{{ arrow }}</span>{% endif %}
+  {% endfor %}
+</nav>
+{% endif %}
+{%- endmacro %}

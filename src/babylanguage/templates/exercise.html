@@ -5,8 +5,8 @@
 {% set lang = profile.source_lang %}
 <div id="exercise" data-kind="{{ kind }}" data-item="{{ item.id }}" data-number="{{ number }}" data-lang="{{ lang }}" data-lang-name="{{ LANGUAGES[lang].name | lower }}" class="mx-auto flex max-w-xl flex-col gap-6">
   <div>
-    <div class="flex items-center gap-3 text-sm text-neutral-400">
-      <a href="/learn" class="text-neutral-500 hover:text-neutral-100" aria-label="Retour">←</a>
+    <div class="flex items-center gap-1 text-sm text-neutral-400">
+      <a href="/learn" class="-my-3 -ml-3 grid size-11 place-items-center text-xl text-accent hover:text-neutral-100" aria-label="Tous les entraînements">←</a>
       <span class="flex-1">{{ PART_LABELS[kind] }}</span>
       <span class="tabular-nums">{{ today.done_today }} / {{ today.quota }}</span>
     </div>

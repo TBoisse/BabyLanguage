@@ -33,7 +33,7 @@ from babylanguage.services import dictionary, uploads
 from babylanguage.services.lemmas import upsert_lemmas
 from babylanguage.services.lexicon import known_words
 from babylanguage.services.places import place_names
-from babylanguage.services.program import uses_extractions
+from babylanguage.services.program import usable_texts, uses_extractions
 from babylanguage.services.vocabulary import record_encounters
 
 log = logging.getLogger(__name__)
@@ -165,11 +165,19 @@ class LibraryPage:
 
 
 async def library_page(
-    db: AsyncSession, profile: Profile, source: SourceType | None, query: str, page: int
+    db: AsyncSession,
+    profile: Profile,
+    source: SourceType | None,
+    query: str,
+    page: int,
+    usable: bool = False,
 ) -> LibraryPage:
     """Extractions of a profile, optionally of one source or containing `query` (title, text,
-    file name). A page out of range gives the closest one."""
+    file name). A page out of range gives the closest one. `usable`: only the texts a training
+    program can use, with their segments."""
     conditions = [Extraction.profile_id == profile.id]
+    if usable:
+        conditions += usable_texts(profile)
     if source:
         conditions.append(Extraction.source_type == source)
     if query := query.strip():
@@ -180,7 +188,7 @@ async def library_page(
     page = min(max(1, page), pages)
     items = await db.scalars(
         select(Extraction)
-        .options(defer(Extraction.segments))  # large, not displayed
+        .options(*([] if usable else [defer(Extraction.segments)]))  # large, not displayed
         .where(*conditions)
         .order_by(Extraction.created_at.desc(), Extraction.id.desc())
         .limit(LIBRARY_PAGE_SIZE)

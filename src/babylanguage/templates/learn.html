@@ -1,28 +1,72 @@
 {% extends "base.html" %}
+{% from "macros.html" import library_fields, library_pager %}
 {% block title %}Apprendre · BabyLanguage{% endblock %}
 {% block content %}
 {% set left = steps | sum(attribute="left") %}
-<div class="mx-auto flex max-w-xl flex-col gap-6">
-  {% if steps %}
-  <section>
-    {% if program %}
-    <p class="mb-3 text-sm text-neutral-400">{% if day <= duration %}Jour {{ day }} sur {{ duration }}{% else %}Programme de {{ duration }} jours écoulé{% endif %} · {{ LEVEL_LABELS[program.level] }}</p>
+<div class="{{ '' if program or choosing else 'mx-auto max-w-xl' }}">
+{% if choosing %}
+{% set enough = usable >= (targets.values() | map(attribute="reading.items") | min) %}
+{# The title is in the left column, so that the right one is centered on the whole height. #}
+<div class="grid grid-cols-1 gap-8 md:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] md:items-start">
+  <div>
+  {% include "partials/learn_intro.html" %}
+  <fieldset class="mt-8 min-w-0">
+    <legend class="mb-4 font-semibold">Niveau</legend>
+    <div class="flex flex-col gap-2">
+      {% for key, label in LEVEL_LABELS.items() %}
+      {% set target = targets[key] %}
+      <label class="cursor-pointer rounded-xl border border-line p-4 has-checked:border-accent has-checked:bg-surface has-disabled:cursor-default has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
+        <input type="radio" name="level" value="{{ key }}" form="program-texts" data-count="{{ target.reading.items }}" class="sr-only" {{ "checked" if key == level }} {{ "disabled" if usable < target.reading.items }}>
+        <span class="flex items-baseline justify-between gap-4"><span class="font-medium">{{ label }}</span><span class="text-sm text-neutral-400">{{ target.reading.items }} textes</span></span>
+        <span class="mt-1 block text-sm text-neutral-400">Par jour : {{ target.reading.per_day }} passage{{ "s" if target.reading.per_day > 1 }} de {{ reading_words[key] }} mots à lire, {{ target.listening.per_day }} phrases à écouter, {{ target.speaking.per_day }} à dire, {{ target.writing.per_day }} à reconstituer</span>
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  </div>
+
+  <section class="min-w-0 md:self-center">
+    {% if enough %}
+    <h2 class="mb-4 font-semibold">Choisissez <span id="text-count">{{ targets[level].reading.items }}</span> textes</h2>
+    <form id="text-filters" method="get" class="mb-2 flex flex-wrap gap-2">{{ library_fields(source, q) }}</form>
+    <div id="text-list">
+      <ul class="flex flex-col gap-1 {{ 'min-h-71' if library.pages > 1 or source or q }}">
+        {% for text in texts %}
+        <li><label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 hover:bg-surface has-checked:bg-surface has-disabled:cursor-default has-disabled:opacity-50">
+          <input type="checkbox" data-text="{{ text.id }}" autocomplete="off" class="size-4 shrink-0 p-0 accent-accent">
+          <span class="min-w-0 flex-1 truncate">{{ text.title }}</span>
+          <span class="shrink-0 text-sm tabular-nums text-neutral-500" title="Phrases de 5 à 12 mots utilisables">{{ text.sentences }} phrase{{ "s" if text.sentences > 1 }}</span>
+        </label></li>
+        {% else %}
+        <li class="px-3 py-3 text-sm text-neutral-500">Aucun texte trouvé.</li>
+        {% endfor %}
+      </ul>
+      <div class="mt-2 flex text-sm">{{ library_pager(library, source, q) }}</div>
+    </div>
+    <form id="program-texts" method="post" action="/learn/program" class="mt-4">
+      {# Kept when the list shows another page. #}
+      <div id="chosen-texts" hidden>{% for text in chosen %}<input type="hidden" name="ids" value="{{ text.id }}">{% endfor %}</div>
+      {% if error %}<p class="mb-2 text-sm text-red-400" role="alert">{{ error }}</p>{% endif %}
+      <button type="submit" class="btn-accent w-full py-3">Commencer le programme</button>
+    </form>
+    {% else %}
+    <p class="mb-4 text-sm text-neutral-400">{{ usable }} texte{{ "s" if usable > 1 }} analysé{{ "s" if usable > 1 }} pour l'instant.</p>
+    <a href="/extract" class="btn-accent py-3">Analyser un texte</a>
     {% endif %}
+  </section>
+</div>
+
+{% elif steps %}
+<div class="grid grid-cols-1 gap-8 {{ 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start md:gap-16' if program }}">
+  <section>
+    {% include "partials/learn_intro.html" %}
+    <h2 class="mt-8 mb-2 px-3 font-semibold">Aujourd'hui</h2>
     <ul class="flex flex-col gap-1">
       {% for step in steps %}
-      <li>
-        <a href="/learn/{{ step.key }}" class="block rounded-lg px-3 py-2 hover:bg-surface">
-          <span class="flex items-baseline justify-between gap-3">
-            <span>{{ PART_LABELS[step.key] }}</span>
-            <span class="text-sm tabular-nums {{ 'text-neutral-300' if step.left else 'text-accent' }}">{% if step.total %}{{ step.done }} / {{ step.total }}{% else %}Rien aujourd'hui{% endif %}</span>
-          </span>
-          {% if step.overall %}
-          <span class="mt-2 block h-1 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Avancement du programme" aria-valuemin="0" aria-valuemax="{{ step.overall.total }}" aria-valuenow="{{ step.overall.done }}">
-            <span class="block h-full bg-accent" style="width:{{ 100 * step.overall.done / step.overall.total }}%"></span>
-          </span>
-          {% endif %}
-        </a>
-      </li>
+      <li><a href="/learn/{{ step.key }}" class="flex min-h-12 items-center justify-between gap-4 rounded-lg px-3 hover:bg-surface">
+        <span{% if step.total and not step.left %} class="text-accent"{% endif %}>{{ PART_LABELS[step.key] }}</span>
+        <span class="text-sm tabular-nums {{ 'text-neutral-300' if step.left else 'text-accent' }}">{% if step.total %}{{ step.done }} / {{ step.total }}{% else %}Rien aujourd'hui{% endif %}</span>
+      </a></li>
       {% endfor %}
     </ul>
     {% if left %}
@@ -31,56 +75,26 @@
     <p class="mt-4 px-3 text-sm text-accent">Entraînement du jour terminé.</p>
     {% endif %}
   </section>
-  {% elif not choosing %}
-  <p class="text-neutral-400">Toutes les parties de l'entraînement sont désactivées. <a href="/profile" class="text-accent">Les activer</a></p>
-  {% endif %}
-
-  {% if choosing %}
-  <form id="program-texts" method="post" action="/learn/program" class="card">
-    {% set min_texts = targets.values() | map(attribute="reading.items") | min %}
-    <fieldset>
-      <legend>Choisir le niveau du programme d'un mois.</legend>
-      <div class="mt-3 flex flex-col">
-        {% for key, label in LEVEL_LABELS.items() %}
-        {% set target = targets[key] %}
-        {% set missing = texts | length < target.reading.items %}
-        <label class="flex items-start gap-3 py-2 {{ 'text-neutral-500' if missing else 'cursor-pointer' }}">
-          <input type="radio" name="level" value="{{ key }}" data-count="{{ target.reading.items }}" class="mt-1 size-4 shrink-0 p-0 accent-accent" {{ "checked" if key == level }} {{ "disabled" if missing }}>
-          <span class="min-w-0 flex-1">
-            <span class="block">{{ label }}</span>
-            <span class="block text-sm {{ 'text-neutral-500' if missing else 'text-neutral-400' }}">Par jour : {{ target.reading.per_day }} passage{{ "s" if target.reading.per_day > 1 }} de {{ reading_words[key] }} mots à lire, {{ target.listening.per_day }} phrases à écouter, {{ target.speaking.per_day }} à dire, {{ target.writing.per_day }} à reconstituer</span>
-          </span>
-          <span class="shrink-0 text-sm tabular-nums">{{ target.reading.items }} textes</span>
-        </label>
-        {% endfor %}
-      </div>
-    </fieldset>
-    {% if error %}<p class="mt-2 text-sm text-red-400">{{ error }}</p>{% endif %}
-    {% if texts | length < min_texts %}
-    <p class="mt-2 text-sm text-neutral-400">{{ texts | length }} texte{{ "s" if texts | length > 1 }} analysé{{ "s" if texts | length > 1 }} pour l'instant.</p>
-    <a href="/extract" class="btn-accent mt-4">Analyser un texte</a>
-    {% else %}
-    <p class="mt-6">Choisir <span id="text-count">{{ targets[level].reading.items }}</span> textes.</p>
-    <ul class="mt-3 flex flex-col">
-      {% for text in texts %}
-      <li>
-        <label class="flex cursor-pointer items-center gap-3 py-2">
-          <input type="checkbox" name="ids" value="{{ text.id }}" class="size-4 shrink-0 p-0 accent-accent">
-          <span class="min-w-0 flex-1 truncate text-sm">{{ text.title }}</span>
-          <span class="shrink-0 text-xs tabular-nums text-neutral-500" title="Phrases de 5 à 12 mots utilisables">{{ text.sentences }} phrase{{ "s" if text.sentences > 1 }}</span>
-        </label>
-      </li>
-      {% endfor %}
-    </ul>
-    <button class="btn-accent mt-4 w-full">Commencer</button>
-    {% endif %}
-  </form>
-  {% endif %}
-
   {% if program %}
-  <form method="post" action="/learn/program/delete" class="px-3">
-    <button class="text-sm text-neutral-500 hover:text-red-400" data-confirm="Arrêter le programme ?" data-confirm-text="Sa progression sera perdue." data-confirm-label="Arrêter le programme" data-confirm-keep="Continuer le programme" data-confirm-danger>Arrêter le programme</button>
-  </form>
+  <section class="px-3 md:self-center md:px-0">
+    <h2 class="mb-4 font-semibold">{% if day <= duration %}Jour {{ day }} sur {{ duration }}{% else %}Programme de {{ duration }} jours écoulé{% endif %} · {{ LEVEL_LABELS[program.level] }}</h2>
+    <dl class="flex flex-col gap-4 text-sm">
+      {% for step in steps if step.overall %}
+      <div>
+        <div class="mb-2 flex justify-between gap-4"><dt class="text-neutral-400">{{ PART_LABELS[step.key] }}</dt><dd class="tabular-nums">{{ step.overall.done }} / {{ step.overall.total }}</dd></div>
+        <div class="h-1 bg-line" aria-hidden="true"><div class="h-full bg-accent" style="width:{{ 100 * step.overall.done / step.overall.total }}%"></div></div>
+      </div>
+      {% endfor %}
+    </dl>
+    <form method="post" action="/learn/program/delete" class="mt-8">
+      <button class="text-sm text-neutral-500 hover:text-red-400" data-confirm="Arrêter le programme ?" data-confirm-text="Sa progression sera perdue." data-confirm-label="Arrêter le programme" data-confirm-keep="Continuer le programme" data-confirm-danger>Arrêter le programme</button>
+    </form>
+  </section>
   {% endif %}
+</div>
+
+{% else %}
+<p class="text-neutral-400">Toutes les parties de l'entraînement sont désactivées. <a href="/profile" class="text-accent">Les activer</a></p>
+{% endif %}
 </div>
 {% endblock %}

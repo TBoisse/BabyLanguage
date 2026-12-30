@@ -2,8 +2,12 @@
 {% block title %}Vocabulaire · BabyLanguage{% endblock %}
 {% block content %}
 <div id="study" class="mx-auto flex min-h-[calc(100dvh-12.25rem)] max-w-xl flex-col md:min-h-[70dvh]">
-  <div class="h-1 overflow-hidden rounded-full bg-line"><div id="study-progress" class="h-full bg-accent transition-all" style="width:0"></div></div>
-  <p id="study-count" class="mt-2 text-right text-xs tabular-nums text-neutral-500"></p>
+  <div class="flex items-center gap-1 text-sm text-neutral-400">
+    <a href="/learn" class="-my-3 -ml-3 grid size-11 place-items-center text-xl text-accent hover:text-neutral-100" aria-label="Tous les entraînements">←</a>
+    <span class="flex-1">{{ PART_LABELS["vocabulary"] }}</span>
+    <span id="study-count" class="tabular-nums"></span>
+  </div>
+  <div class="mt-3 h-1 overflow-hidden rounded-full bg-line"><div id="study-progress" class="h-full bg-accent transition-all" style="width:0"></div></div>
 
   <button type="button" id="study-card" class="hidden flex-1 flex-col items-center justify-center gap-2 py-8 text-center">
     <span id="card-kind" class="text-xs uppercase tracking-wide text-neutral-500"></span>
@@ -14,7 +18,7 @@
 
   <div id="study-empty" class="hidden flex-1 flex-col items-center justify-center gap-4 text-center text-neutral-400">
     <p id="study-empty-text"></p>
-    <a href="/learn/next" class="btn-ghost">Continuer</a>
+    <a href="/learn" class="btn-ghost">Tous les entraînements</a>
   </div>
 
   <div id="study-actions" class="hidden pb-2">

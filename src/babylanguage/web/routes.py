@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlencode
 
 from fastapi import (
     APIRouter,
@@ -246,6 +247,10 @@ def _extract_intro(account_id: int, preview: str) -> str:
     return EXTRACT_INTROS[0]
 
 
+def _source_type(value: str) -> SourceType | None:
+    return SourceType(value) if value in {s.value for s in SourceType} else None
+
+
 @router.get("/extract")
 async def extract_page(
     request: Request,
@@ -258,7 +263,7 @@ async def extract_page(
     intro: str = "",  # preview of a variant
 ):
     intro = _extract_intro(profile.account_id, intro)
-    source_type = SourceType(source) if source in {s.value for s in SourceType} else None
+    source_type = _source_type(source)
     return render(
         request,
         "extract.html",
@@ -380,10 +385,25 @@ async def learn_page(
     profile: WebProfile,
     error: str = "",
     level: Level = Level.EASY,
+    ids: Annotated[list[int], Query()] = [],  # noqa: B006  (texts chosen before an error)
+    source: str = "",
+    q: str = "",
+    page: int = 1,
 ):
     today = today_for(account)
     program = await programs.get_program(db, profile)
-    choosing = programs.needs_program(profile, program)
+    choice = {}
+    if programs.needs_program(profile, program):
+        source_type = _source_type(source)
+        library = await library_page(db, profile, source_type, q, page, usable=True)
+        choice = {
+            "library": library,
+            "texts": await programs.as_candidates(profile, library.items),
+            "chosen": await programs.candidates(db, profile, ids) if ids else [],
+            "usable": await programs.count_usable(db, profile),
+            "source": source_type or "",
+            "q": q,
+        }
     return render(
         request,
         "learn.html",
@@ -393,12 +413,12 @@ async def learn_page(
         day=day_number(program.started_on, today) if program else None,
         duration=DURATION_DAYS,
         steps=await programs.training_steps(db, profile, today),
-        choosing=choosing,
-        texts=await programs.candidates(db, profile) if choosing else [],
+        choosing=bool(choice),
         targets=TARGETS,
         reading_words=READING_WORDS,
         level=level,
         error=error,
+        **choice,
     )
 
 
@@ -413,7 +433,8 @@ async def program_start(
     try:
         await programs.create_program(db, profile, level, ids, today_for(account))
     except programs.ProgramError as exc:
-        return RedirectResponse(f"/learn?level={level}&error={exc}", status_code=303)
+        params = urlencode({"level": level, "error": str(exc), "ids": ids}, doseq=True)
+        return RedirectResponse(f"/learn?{params}", status_code=303)
     return RedirectResponse("/learn", status_code=303)
 
 
@@ -447,8 +468,8 @@ async def exercise_page(
         return RedirectResponse("/learn", status_code=303)
     today = (await programs.progress(db, program, today_for(account)))[kind]
     exercise = await programs.next_exercise(db, program, kind) if today.left_today else None
-    if exercise is None:  # part finished for today: go on with the others
-        return RedirectResponse("/learn/next", status_code=303)
+    if exercise is None:  # part finished for today: back to all the parts
+        return RedirectResponse("/learn", status_code=303)
     item = exercise.item
     context = {}
     if kind == ExerciseKind.READING:
