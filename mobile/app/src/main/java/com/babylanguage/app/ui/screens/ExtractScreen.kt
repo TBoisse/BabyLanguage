@@ -10,7 +10,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,10 +19,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,18 +40,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,24 +60,29 @@ import com.babylanguage.app.data.ApiException
 import com.babylanguage.app.data.Extraction
 import com.babylanguage.app.data.Images
 import com.babylanguage.app.data.Library
+import com.babylanguage.app.data.Profile
 import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.fileInfo
 import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.openExtraction
 import com.babylanguage.app.openTab
 import com.babylanguage.app.ui.Palette
-import com.babylanguage.app.ui.components.AppIcon
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.Check
-import com.babylanguage.app.ui.components.Chip
+import com.babylanguage.app.ui.components.ConfirmDialog
+import com.babylanguage.app.ui.components.Confirmation
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.ImageList
 import com.babylanguage.app.ui.components.Input
+import com.babylanguage.app.ui.components.LibraryFilters
 import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.PageTitle
-import com.babylanguage.app.ui.components.Shape8
-import com.babylanguage.app.ui.components.rememberConfirm
+import com.babylanguage.app.ui.components.Pager
+import com.babylanguage.app.ui.components.SEARCH_DELAY
+import com.babylanguage.app.ui.components.SOURCE_LABELS
+import com.babylanguage.app.ui.components.libraryParams
+import java.net.URLEncoder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
@@ -93,11 +92,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import java.net.URLEncoder
 
-private val SOURCE_LABELS = mapOf("text" to "Texte", "youtube" to "YouTube", "video" to "Vidéo", "images" to "Images")
 private const val MAX_IMAGES = 50 // same limit as the server
-private const val SEARCH_DELAY = 350L
 
 @Composable
 fun ExtractScreen(session: Session, nav: NavHostController) {
@@ -303,20 +299,15 @@ private fun Library(profileId: Int, onOpen: (Int) -> Unit) {
     var typing by remember { mutableStateOf(false) } // the search waits for a pause
     var library by remember(profileId) { mutableStateOf<Library?>(null) }
     var selected by remember { mutableStateOf<Set<Int>?>(null) } // null = not selecting
-    var confirmDelete by rememberConfirm()
+    var asked by remember { mutableStateOf<Confirmation?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun stopSelecting() {
-        selected = null
-        confirmDelete = false
-    }
-
     suspend fun load() {
-        val params = "page=$page&q=${URLEncoder.encode(query.trim(), "UTF-8")}" + if (source.isEmpty()) "" else "&source=$source"
+        val params = libraryParams(query, source, page)
         try {
             library = Api.get<Library>("/profiles/$profileId/library?$params")
             error = null
-            stopSelecting() // the selection is about the page displayed
+            selected = null // the selection is about the page displayed
         } catch (e: ApiException) {
             error = e.userMessage
         }
@@ -330,69 +321,49 @@ private fun Library(profileId: Int, onOpen: (Int) -> Unit) {
         if (e.inProgress) return
         val current = selected.orEmpty()
         selected = if (e.id in current) current - e.id else current + e.id
-        confirmDelete = false
     }
 
     fun deleteSelected() {
         val ids = selected?.takeIf { it.isNotEmpty() } ?: return
-        if (!confirmDelete) {
-            confirmDelete = true
-            return
-        }
-        scope.launch {
-            try {
-                Api.call("/profiles/$profileId/extractions/delete", "POST", buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } } })
-                load()
-            } catch (e: ApiException) {
-                error = e.userMessage
+        val n = ids.size
+        asked = Confirmation(
+            if (n > 1) "Supprimer ces $n extractions ?" else "Supprimer cette extraction ?",
+            "Les rencontres de leurs mots seront retirées de votre vocabulaire.",
+            if (n > 1) "Supprimer les $n extractions" else "Supprimer l'extraction",
+            if (n > 1) "Garder les extractions" else "Garder l'extraction",
+        ) {
+            scope.launch {
+                try {
+                    Api.call("/profiles/$profileId/extractions/delete", "POST", buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } } })
+                    load()
+                } catch (e: ApiException) {
+                    error = e.userMessage
+                }
             }
         }
     }
 
+    ConfirmDialog(asked) { asked = null }
     Column {
         val current = library ?: return@Column ErrorText(error)
         val filtered = query.isNotBlank() || source.isNotEmpty()
         // Kept while something is typed, even if it is erased.
         if (current.items.isNotEmpty() || filtered || typing) {
-            Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Input(
-                    query,
-                    {
-                        query = it.take(255)
-                        page = 1
-                        typing = true
-                    },
-                    "Titre ou passage",
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    leadingIcon = AppIcon.Search,
-                    onDone = { typing = false },
-                )
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    (listOf("" to "Tous") + SOURCE_LABELS.toList()).forEach { (value, label) ->
-                        Chip(label, source == value) {
-                            source = value
-                            page = 1
-                            typing = false
-                        }
-                    }
-                }
+            LibraryFilters(query, source, onDone = { typing = false }) { newQuery, newSource ->
+                typing = newQuery != query
+                query = newQuery
+                source = newSource
+                page = 1
             }
         }
         if (current.items.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (current.pages > 1) {
-                    Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
-                        fun turn(target: Int) {
-                            typing = false
-                            page = target
-                        }
-                        PageArrow("←", "Page précédente", current.page > 1) { turn(current.page - 1) }
-                        Text("${current.page} / ${current.pages}", color = Palette.muted, fontSize = 14.sp)
-                        PageArrow("→", "Page suivante", current.page < current.pages) { turn(current.page + 1) }
-                    }
+                Pager(current.page, current.pages) {
+                    typing = false
+                    page = it
                 }
                 Spacer(Modifier.weight(1f))
-                SelectionActions(selected, confirmDelete, onStart = { selected = emptySet() }, onCancel = ::stopSelecting, onDelete = ::deleteSelected)
+                SelectionActions(selected, onStart = { selected = emptySet() }, onCancel = { selected = null }, onDelete = ::deleteSelected)
             }
         }
         ErrorText(error)
@@ -414,20 +385,7 @@ private fun Library(profileId: Int, onOpen: (Int) -> Unit) {
 }
 
 @Composable
-private fun PageArrow(symbol: String, label: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(44.dp)
-            .alpha(if (enabled) 1f else 0.3f)
-            .clip(Shape8)
-            .clickable(enabled, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) { Text(symbol, color = Palette.muted) }
-}
-
-@Composable
-private fun SelectionActions(selected: Set<Int>?, confirm: Boolean, onStart: () -> Unit, onCancel: () -> Unit, onDelete: () -> Unit) {
+private fun SelectionActions(selected: Set<Int>?, onStart: () -> Unit, onCancel: () -> Unit, onDelete: () -> Unit) {
     @Composable
     fun Action(label: String, color: Color = Palette.muted, enabled: Boolean = true, onClick: () -> Unit) {
         Text(label, color = color, fontSize = 14.sp, modifier = Modifier.clickable(enabled, onClick = onClick).padding(vertical = 12.dp))
@@ -438,7 +396,6 @@ private fun SelectionActions(selected: Set<Int>?, confirm: Boolean, onStart: () 
         } else {
             Action("Annuler", onClick = onCancel)
             when {
-                confirm -> Action("Confirmer la suppression", Palette.red, onClick = onDelete)
                 selected.isEmpty() -> Action("Supprimer", Palette.slot, enabled = false, onClick = onDelete)
                 else -> Action("Supprimer (${selected.size})", Palette.text, onClick = onDelete)
             }

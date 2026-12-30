@@ -101,6 +101,12 @@ class Session(application: Application) : AndroidViewModel(application) {
         profileId = null
     }
 
+    /** Everything the account holds is deleted by the server. */
+    suspend fun deleteAccount() {
+        Api.call("/auth/me", "DELETE")
+        signOut()
+    }
+
     fun selectProfile(id: Int) {
         profileId = id
         prefs.edit { putInt(PROFILE_KEY, id) }

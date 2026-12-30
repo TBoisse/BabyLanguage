@@ -26,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,10 +44,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.babylanguage.app.data.Api
 import com.babylanguage.app.data.Part
+import com.babylanguage.app.data.Planning
+import com.babylanguage.app.data.Profile
 import com.babylanguage.app.data.Session
-import com.babylanguage.app.data.Training
 import com.babylanguage.app.ui.BabyLanguageTheme
 import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.AppIcon
@@ -93,12 +94,14 @@ fun NavHostController.openTab(tab: Tab) {
 fun NavHostController.openExtraction(id: Int) = navigate("extraction/$id")
 
 /** Opens a part of the training; "back" returns to the list of the parts. */
-fun NavHostController.openPart(key: String) = navigate("train/$key") { popUpTo(Tab.Learn.route) }
+fun NavHostController.openPart(key: String) {
+    if (currentDestination?.route != Tab.Learn.route) openTab(Tab.Learn)
+    navigate("train/$key") { popUpTo(Tab.Learn.route) }
+}
 
-/** First unfinished part of today's training, or their list once everything is done. */
-suspend fun NavHostController.openNextPart(profileId: Int) {
-    val step = runCatching { Api.get<Training>("/profiles/$profileId/program") }.getOrNull()?.steps?.find { it.left > 0 }
-    if (step != null) openPart(step.key) else popBackStack(Tab.Learn.route, inclusive = false)
+/** List of the parts of the training, once one is finished. */
+fun NavHostController.openTraining() {
+    popBackStack(Tab.Learn.route, inclusive = false)
 }
 
 @Composable

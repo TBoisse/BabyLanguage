@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.selection.selectable
@@ -37,7 +39,6 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,23 +51,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.babylanguage.app.R
 import com.babylanguage.app.ui.Palette
-import kotlinx.coroutines.delay
 import androidx.compose.material3.Button as MaterialButton
 
 val Shape8 = RoundedCornerShape(8.dp)
+val Shape12 = RoundedCornerShape(12.dp)
 
 @Composable
-fun Button(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, ghost: Boolean = false, enabled: Boolean = true) {
+fun Button(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, ghost: Boolean = false, danger: Boolean = false, enabled: Boolean = true) {
+    val color = if (danger) Palette.strongRed else Palette.accent
     val padding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
     val faded = modifier.alpha(if (enabled) 1f else 0.4f)
     val content: @Composable () -> Unit = { Text(label, fontWeight = FontWeight.Medium, fontSize = 15.sp) }
@@ -80,9 +87,9 @@ fun Button(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, gh
         MaterialButton(
             onClick, faded, enabled, shape = Shape8, contentPadding = padding,
             colors = ButtonDefaults.buttonColors(
-                containerColor = Palette.accent,
+                containerColor = color,
                 contentColor = Palette.primary,
-                disabledContainerColor = Palette.accent,
+                disabledContainerColor = color,
                 disabledContentColor = Palette.primary,
             ),
         ) { content() }
@@ -173,6 +180,15 @@ fun <T> Select(options: List<T>, selected: T, label: (T) -> String, onSelect: (T
     }
 }
 
+/** Number of words in a state. */
+@Composable
+fun StateCount(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(8.dp).background(color, CircleShape))
+        Text(text, color = Palette.muted, fontSize = 14.sp)
+    }
+}
+
 /** Box only: the row it belongs to is the touch target. */
 @Composable
 fun Check(checked: Boolean, enabled: Boolean = true) {
@@ -184,13 +200,43 @@ fun Check(checked: Boolean, enabled: Boolean = true) {
     )
 }
 
-/** Deletion in two steps, without a dialog: the state goes back to false after 4 seconds. */
+/** Asked before anything is lost, and before signing out: each button says what it does. */
+class Confirmation(
+    val question: String,
+    val consequence: String?,
+    val confirm: String,
+    val keep: String,
+    val danger: Boolean = true,
+    val onConfirm: () -> Unit,
+)
+
 @Composable
-fun rememberConfirm() = remember { mutableStateOf(false) }.also { armed ->
-    LaunchedEffect(armed.value) {
-        if (armed.value) {
-            delay(4000)
-            armed.value = false
+fun ConfirmDialog(asked: Confirmation?, onClose: () -> Unit) {
+    if (asked == null) return
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier
+                .padding(16.dp)
+                .widthIn(max = 448.dp)
+                .fillMaxWidth()
+                .background(Palette.surface, Shape12)
+                .border(1.dp, Palette.line, Shape12)
+                .padding(24.dp),
+        ) {
+            Text(asked.question, color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            asked.consequence?.let { Text(it, color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
+            Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(asked.keep, onClose, Modifier.fillMaxWidth(), ghost = true)
+                Button(
+                    asked.confirm,
+                    {
+                        onClose()
+                        asked.onConfirm()
+                    },
+                    Modifier.fillMaxWidth(),
+                    danger = asked.danger,
+                )
+            }
         }
     }
 }
@@ -237,8 +283,8 @@ fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> U
     Column(
         modifier
             .fillMaxWidth()
-            .background(Palette.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, Palette.line, RoundedCornerShape(12.dp))
+            .background(Palette.surface, Shape12)
+            .border(1.dp, Palette.line, Shape12)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
@@ -252,21 +298,40 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+fun Arrow(symbol: String, label: String, enabled: Boolean = true, color: Color = Palette.muted, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(44.dp)
+            .alpha(if (enabled) 1f else 0.3f)
+            .clip(Shape8)
+            .clickable(enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Text(symbol, color = color, fontSize = 20.sp, modifier = Modifier.offset(y = (-2).dp)) } // drawn low in its line
+}
+
 /** Top of a part of the training: way back, name, progress of the day. */
 @Composable
 fun PartHeader(label: String, done: Int, total: Int, onBack: () -> Unit) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "←",
-                color = Palette.faint,
-                fontSize = 16.sp,
-                modifier = Modifier.clickable(onClickLabel = "Retour", onClick = onBack).padding(top = 8.dp, bottom = 8.dp, end = 16.dp),
-            )
-            Text(label, color = Palette.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Box(Modifier.offset(x = (-12).dp)) { Arrow("←", "Tous les entraînements", color = Palette.accent, onClick = onBack) }
+            Text(label, color = Palette.muted, fontSize = 14.sp, modifier = Modifier.weight(1f).offset(x = (-8).dp))
             if (total > 0) Text("$done / $total", color = Palette.muted, fontSize = 14.sp)
         }
         ProgressLine(done.toFloat() / maxOf(1, total), Modifier.padding(top = 4.dp))
+    }
+}
+
+/** Drawing only: what it belongs to is the touch target. */
+@Composable
+fun Switch(checked: Boolean, color: Color = Palette.accent, width: Dp = 36.dp, height: Dp = 20.dp, margin: Dp = 2.dp) {
+    Box(
+        Modifier.size(width, height).background(if (checked) color else Palette.off, CircleShape).padding(margin),
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        Box(Modifier.size(16.dp).background(Palette.text, CircleShape))
     }
 }
 
@@ -278,10 +343,7 @@ fun Toggle(label: String, checked: Boolean, modifier: Modifier = Modifier, color
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val track = if (checked) color else Palette.off
-        Box(Modifier.size(36.dp, 20.dp).background(track, CircleShape).padding(2.dp), contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
-            Box(Modifier.size(16.dp).background(Palette.text, CircleShape))
-        }
+        Switch(checked, color)
         Text(label, color = Palette.muted, fontSize = 14.sp)
     }
 }

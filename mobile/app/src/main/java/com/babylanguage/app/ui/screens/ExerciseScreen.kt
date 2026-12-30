@@ -69,7 +69,7 @@ import com.babylanguage.app.data.Recorder
 import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.Speaker
 import com.babylanguage.app.data.userMessage
-import com.babylanguage.app.openNextPart
+import com.babylanguage.app.openTraining
 import com.babylanguage.app.openTab
 import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.AnnotatedText
@@ -109,7 +109,7 @@ fun ExerciseScreen(session: Session, nav: NavHostController, part: Part) {
     suspend fun load() {
         val next = Api.get<Exercise?>("$path/exercises/${part.key}")
         if (next == null) {
-            nav.openNextPart(profile.id) // finished for today
+            nav.openTraining() // finished for today
         } else {
             correction = null
             exercise = next
@@ -152,12 +152,13 @@ fun ExerciseScreen(session: Session, nav: NavHostController, part: Part) {
     }
 
     key(current.itemId, current.number) {
+        var textShown by remember { mutableStateOf(false) } // reading: nothing to confirm before
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Logo()
-            PartHeader(part.label, current.doneToday, current.quota) { nav.popBackStack() }
+            PartHeader(part.label, current.doneToday, current.quota) { nav.openTraining() }
             Column(Modifier.fillMaxWidth().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 when (part) {
-                    Part.Reading -> Reading(profile.id, current)
+                    Part.Reading -> Reading(profile.id, current) { textShown = true }
                     Part.Listening -> Listening(session, current, busy, over, { error = it }, { check(listOf(it)) }) {
                         // Counted by the server too, whatever else is going on.
                         scope.launch {
@@ -177,8 +178,8 @@ fun ExerciseScreen(session: Session, nav: NavHostController, part: Part) {
                 if (part != Part.Reading) Verdict(correction, current.attemptsLeft)
                 ErrorText(error)
                 if (part == Part.Reading) {
-                    Button(
-                        "Texte lu",
+                    if (textShown) Button(
+                        "Passage lu",
                         {
                             request {
                                 Api.call("$item/passes", "POST", buildJsonObject { put("number", current.number) })
@@ -235,12 +236,14 @@ private fun Verdict(correction: Correction?, attemptsLeft: Int) {
 }
 
 @Composable
-private fun Reading(profileId: Int, exercise: Exercise) {
+private fun Reading(profileId: Int, exercise: Exercise, onShown: () -> Unit) {
     var detail by remember { mutableStateOf<ExtractionDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(exercise.extractionId) {
         try {
-            detail = Api.get<ExtractionDetail>("/extractions/${exercise.extractionId}")
+            // The states of the words come from the extraction, the section to read from the exercise.
+            detail = Api.get<ExtractionDetail>("/extractions/${exercise.extractionId}").copy(segments = exercise.segments)
+            onShown()
         } catch (e: ApiException) {
             error = e.userMessage
         }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,19 +35,21 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.babylanguage.app.Tab
 import com.babylanguage.app.data.Api
+import com.babylanguage.app.data.Part
+import com.babylanguage.app.data.Profile
+import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.Status
 import com.babylanguage.app.data.Study
 import com.babylanguage.app.data.userMessage
-import com.babylanguage.app.data.Session
-import com.babylanguage.app.openNextPart
 import com.babylanguage.app.openTab
+import com.babylanguage.app.openTraining
 import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.PageLoading
-import com.babylanguage.app.ui.components.ProgressLine
+import com.babylanguage.app.ui.components.PartHeader
 import com.babylanguage.app.ui.components.Shape8
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -94,14 +97,7 @@ fun StudyScreen(session: Session, nav: NavHostController) {
 
     Column(Modifier.fillMaxSize()) {
         Logo()
-        ProgressLine(current.done.toFloat() / maxOf(1, current.total))
-        Text(
-            if (current.total > 0) "${current.done} / ${current.total}" else "",
-            color = Palette.faint,
-            fontSize = 12.sp,
-            textAlign = TextAlign.End,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        )
+        PartHeader(Part.Vocabulary.label, current.done, current.total) { nav.openTraining() }
         ErrorText(error)
 
         if (card != null) {
@@ -143,7 +139,7 @@ fun StudyScreen(session: Session, nav: NavHostController) {
                 verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             ) {
                 Text(if (current.total > 0) "Session du jour terminée." else "Rien à réviser aujourd'hui.", color = Palette.muted)
-                Button("Continuer", { scope.launch { nav.openNextPart(profile.id) } }, ghost = true)
+                Button("Tous les entraînements", { nav.openTraining() }, ghost = true)
             }
         }
     }

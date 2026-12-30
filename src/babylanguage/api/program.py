@@ -3,7 +3,7 @@
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Form, HTTPException, Query, Response, UploadFile, status
 
 from babylanguage.api.schemas import (
     CheckIn,
@@ -12,11 +12,12 @@ from babylanguage.api.schemas import (
     ListenOut,
     PassIn,
     ProgramIn,
+    ProgramTextsOut,
     SpeechOut,
     TrainingOut,
 )
 from babylanguage.db import SessionDep
-from babylanguage.models import Account, Extraction, Profile, ProgramItem
+from babylanguage.models import Account, Extraction, Profile, ProgramItem, SourceType
 from babylanguage.nlp.exercises import (
     Correction,
     correct,
@@ -28,10 +29,12 @@ from babylanguage.nlp.media import MediaError, transcribe_speech
 from babylanguage.security import CurrentAccount
 from babylanguage.services import program as programs
 from babylanguage.services.common import get_owned_profile, today_for
+from babylanguage.services.extraction import library_page
 from babylanguage.training import (
     DURATION_DAYS,
     MAX_ATTEMPTS,
     MAX_LISTENS,
+    READING_WORDS,
     TARGETS,
     ExerciseKind,
     Level,
@@ -60,7 +63,9 @@ router = APIRouter(prefix="/profiles/{profile_id}/program", tags=["program"])
 _MAX_SPEECH_BYTES = 10 * 1024 * 1024
 
 
-async def _training(db: SessionDep, account: Account, profile: Profile) -> dict:
+async def _training(
+    db: SessionDep, account: Account, profile: Profile, with_texts: bool = True
+) -> dict:
     today = today_for(account)
     program = await programs.get_program(db, profile)
     state = {
@@ -82,18 +87,40 @@ async def _training(db: SessionDep, account: Account, profile: Profile) -> dict:
                 "name": name,
                 "texts": TARGETS[level][ExerciseKind.READING].items,
                 "per_day": {kind: target.per_day for kind, target in TARGETS[level].items()},
+                "reading_words": READING_WORDS[level],
             }
             for level, name in LEVEL_LABELS.items()
         ]
-        state["texts"] = await programs.candidates(db, profile)
+        state["usable"] = await programs.count_usable(db, profile)
+        if with_texts:
+            state["texts"] = await programs.candidates(db, profile)
     return state
 
 
 @router.get("", response_model=TrainingOut)
-async def get_training(profile_id: int, db: SessionDep, account: CurrentAccount):
-    """Today's training, or what is needed to start a program."""
+async def get_training(
+    profile_id: int, db: SessionDep, account: CurrentAccount, texts: bool = True
+):
+    """Today's training, or what is needed to start a program. `texts=false`: without the texts
+    to choose from, which `/texts` gives page by page."""
     profile = await get_owned_profile(db, account, profile_id)
-    return await _training(db, account, profile)
+    return await _training(db, account, profile, texts)
+
+
+@router.get("/texts", response_model=ProgramTextsOut)
+async def get_texts(
+    profile_id: int,
+    db: SessionDep,
+    account: CurrentAccount,
+    source: SourceType | None = None,
+    q: Annotated[str, Query(max_length=255)] = "",
+    page: int = 1,
+):
+    """Texts to choose from, with the pages, filter and search of the library."""
+    profile = await get_owned_profile(db, account, profile_id)
+    library = await library_page(db, profile, source, q, page, usable=True)
+    items = await programs.as_candidates(profile, library.items)
+    return {"items": items, "page": library.page, "pages": library.pages}
 
 
 @router.post("", response_model=TrainingOut, status_code=201)

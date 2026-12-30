@@ -72,10 +72,10 @@ data class Profile(
 /** Parts of the training, in the order they are done. */
 enum class Part(val key: String, val label: String) {
     Vocabulary("vocabulary", "Vocabulaire"),
-    Reading("reading", "Lecture"),
-    Listening("listening", "Compréhension orale"),
-    Speaking("speaking", "Expression orale"),
-    Writing("writing", "Expression écrite"),
+    Reading("reading", "Lire"),
+    Listening("listening", "Écoute"),
+    Speaking("speaking", "Parler"),
+    Writing("writing", "Reconstruire"),
     ;
 
     companion object {
@@ -133,6 +133,7 @@ data class Progress(val done: Int, val total: Int)
 @Serializable
 data class Step(val key: String, val done: Int, val total: Int, val overall: Progress? = null) {
     val left: Int get() = maxOf(0, total - done)
+    val finished: Boolean get() = total > 0 && left == 0
 }
 
 @Serializable
@@ -148,12 +149,17 @@ data class Level(
     val name: String,
     val texts: Int, // to choose
     @SerialName("per_day") val perDay: Map<String, Int>,
+    @SerialName("reading_words") val readingWords: Int, // in a section to read
 ) {
     fun perDay(part: Part): Int = perDay[part.key] ?: 0
 }
 
 @Serializable
 data class ProgramText(val id: Int, val title: String, val sentences: Int)
+
+/** Page of the texts a program can use, latest first. */
+@Serializable
+data class ProgramTexts(val items: List<ProgramText>, val page: Int, val pages: Int)
 
 /** Today's training or, when `choosing`, what is needed to start a program. */
 @Serializable
@@ -162,7 +168,7 @@ data class Training(
     val steps: List<Step> = emptyList(),
     val choosing: Boolean = false,
     val levels: List<Level> = emptyList(),
-    val texts: List<ProgramText> = emptyList(),
+    val usable: Int = 0, // texts to choose from
 )
 
 @Serializable
@@ -175,6 +181,8 @@ data class Exercise(
     @SerialName("listens_left") val listensLeft: Int,
     @SerialName("extraction_id") val extractionId: Int? = null,
     val title: String? = null,
+    /** Reading: section of the text to read, like the segments of an extraction. */
+    val segments: List<JsonArray>? = null,
     val sentence: String? = null,
     /** Writing: places of the sentence, null = to fill with one of `words`, otherwise a given word. */
     val places: List<String?> = emptyList(),
@@ -195,19 +203,28 @@ data class Correction(
 }
 
 @Serializable
-data class AgendaDay(val day: String, val due: Int)
+data class CalendarDay(
+    val day: String,
+    val due: Int,
+    val streak: Int, // days in a row reached that day; 0 = no part finished
+    val complete: Boolean, // every part finished
+)
 
+/** Whole weeks, from a Monday; `back` pages before the one of today. */
 @Serializable
-data class PlanningSummary(val profiles: Int, val known: Int, val learning: Int, val encountered: Int)
+data class Calendar(
+    val today: String,
+    val days: List<CalendarDay>,
+    val back: Int,
+    @SerialName("has_previous") val hasPrevious: Boolean,
+    val streak: Int,
+)
 
 @Serializable
 data class Planning(
-    val today: Study,
     /** Empty until the texts of the program are chosen. */
     val training: List<Step> = emptyList(),
     val counts: Map<String, Int>,
-    val agenda: List<AgendaDay>,
-    val summary: PlanningSummary,
 )
 
 /** States of the most frequent words (top of the vocabulary). */

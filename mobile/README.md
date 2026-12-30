@@ -73,9 +73,10 @@ keyPassword=…
   SharedPreferences, account/profiles/languages), `Images` (camera photos in the cache through a `FileProvider`,
   thumbnails, HEIC converted to JPEG before the upload), `Speech` (text-to-speech voice of the phone for the listening
   exercises, microphone recording for the speaking ones).
+- The introduction page is on the website only: the app opens on the sign-in screen (`LoginScreen`).
 - `ui/Theme.kt`: website palette and word state colours. `ui/components/`: shared widgets, line icons, word blocks and
-  "⋯" menu (optimistic update), annotated text, ordered image list. `ui/screens/`: one file per screen; `LearnScreen` =
-  today's parts or the choice of a program, `StudyScreen` = vocabulary, `ExerciseScreen` = the four kinds of exercises.
+  "⋯" menu (optimistic update), annotated text, ordered image list, filters and pages of the library, confirmation dialog. `ui/screens/`: one file per screen; `LearnScreen` =
+  today's parts and the month, or the choice of a program, `StudyScreen` = vocabulary, `ExerciseScreen` = the four kinds of exercises.
 
 The microphone permission is asked at the first speaking exercise. Listening needs a voice of the learned language on the
 phone (Android settings, text-to-speech). The launcher icon and `drawable-nodpi/logo.png` come from `assets/logo/`.

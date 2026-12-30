@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 
 from babylanguage import srs
-from babylanguage.api.schemas import AnswerIn, PlanningOut, StudyOut
+from babylanguage.api.schemas import AnswerIn, CalendarOut, PlanningOut, StudyOut
 from babylanguage.db import SessionDep
 from babylanguage.models import Profile, StudyItem
 from babylanguage.security import CurrentAccount
@@ -68,4 +68,24 @@ async def get_planning(
         "counts": await planning.status_counts(db, profile),
         "agenda": await planning.agenda(db, profile, today, days),
         "summary": await planning.account_summary(db, account.id),
+    }
+
+
+@router.get("/profiles/{profile_id}/calendar", response_model=CalendarOut)
+async def get_calendar(
+    profile_id: int,
+    db: SessionDep,
+    account: CurrentAccount,
+    back: Annotated[int, Query(ge=0, le=10_000)] = 0,
+):
+    """Weeks of the planning of the website: reviews to come, days trained and streaks."""
+    profile = await get_owned_profile(db, account, profile_id)
+    today = today_for(account)
+    calendar = await planning.calendar(db, account, profile, today, back)
+    return {
+        "today": today,
+        "days": calendar.days,
+        "back": calendar.back,
+        "has_previous": calendar.has_previous,
+        "streak": calendar.streak,
     }

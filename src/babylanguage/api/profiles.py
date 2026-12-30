@@ -5,8 +5,9 @@ from sqlalchemy.exc import IntegrityError
 from babylanguage.api.schemas import LanguageOut, ProfileIn, ProfileOut, ProfileUpdate
 from babylanguage.db import SessionDep
 from babylanguage.languages import LANGUAGES
-from babylanguage.models import Account, Language, Profile
+from babylanguage.models import Account, Language, Profile, WordStatus
 from babylanguage.security import CurrentAccount
+from babylanguage.services import planning
 from babylanguage.services.common import get_owned_profile
 
 router = APIRouter(tags=["profiles"])
@@ -38,6 +39,13 @@ async def create_profile(db: SessionDep, account: Account, data: ProfileIn) -> P
 async def list_profiles(db: SessionDep, account: CurrentAccount):
     stmt = select(Profile).where(Profile.account_id == account.id).order_by(Profile.id)
     return (await db.scalars(stmt)).all()
+
+
+@router.get("/profiles/counts", response_model=dict[int, dict[WordStatus, int]])
+async def profile_counts(db: SessionDep, account: CurrentAccount):
+    """Words of each profile by status (hidden ones excluded)."""
+    profiles = await list_profiles(db, account)
+    return {p.id: await planning.status_counts(db, p) for p in profiles}
 
 
 @router.post("/profiles", response_model=ProfileOut, status_code=201)

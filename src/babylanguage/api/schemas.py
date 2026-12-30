@@ -196,6 +196,21 @@ class AccountSummaryOut(BaseModel):
     encountered: int
 
 
+class CalendarDayOut(ORM):
+    day: date
+    due: int  # reviews planned; 0 in the past
+    streak: int  # days in a row with at least one part finished; 0 = none that day
+    complete: bool  # every part of the training was finished
+
+
+class CalendarOut(BaseModel):
+    today: date
+    days: list[CalendarDayOut]  # whole weeks, from a Monday
+    back: int  # pages before the one of today; the closest one when it does not exist
+    has_previous: bool
+    streak: int  # going on
+
+
 class ProgressOut(ORM):
     done: int
     total: int
@@ -230,6 +245,7 @@ class LevelOut(BaseModel):
     name: str
     texts: int  # to choose
     per_day: dict[ExerciseKind, int]
+    reading_words: int  # length of a section to read
 
 
 class ProgramTextOut(ORM):
@@ -238,13 +254,22 @@ class ProgramTextOut(ORM):
     sentences: int  # usable for the exercises
 
 
+class ProgramTextsOut(BaseModel):
+    """Page of the texts a program can use."""
+
+    items: list[ProgramTextOut]  # latest first
+    page: int
+    pages: int
+
+
 class TrainingOut(BaseModel):
     program: ProgramOut | None
     steps: list[StepOut]
     # A program must be started before any training: `levels` and `texts` to choose from.
     choosing: bool
     levels: list[LevelOut] = []
-    texts: list[ProgramTextOut] = []
+    texts: list[ProgramTextOut] = []  # all of them; see also `GET …/program/texts`
+    usable: int = 0  # number of texts to choose from
 
 
 class ProgramIn(BaseModel):
