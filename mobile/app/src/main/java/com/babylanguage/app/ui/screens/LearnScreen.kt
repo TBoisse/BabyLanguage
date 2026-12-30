@@ -16,18 +16,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -65,17 +66,18 @@ import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.openPart
 import com.babylanguage.app.openTab
 import com.babylanguage.app.ui.Palette
+import com.babylanguage.app.ui.components.AppIcon
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.Check
 import com.babylanguage.app.ui.components.ConfirmDialog
 import com.babylanguage.app.ui.components.Confirmation
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.LibraryFilters
+import com.babylanguage.app.ui.components.LineIcon
 import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.PageLoading
 import com.babylanguage.app.ui.components.PageTitle
 import com.babylanguage.app.ui.components.Pager
-import com.babylanguage.app.ui.components.ProgressLine
 import com.babylanguage.app.ui.components.SEARCH_DELAY
 import com.babylanguage.app.ui.components.Shape12
 import com.babylanguage.app.ui.components.Shape8
@@ -145,7 +147,7 @@ fun LearnScreen(session: Session, nav: NavHostController) {
             }
             current.steps.isNotEmpty() -> {
                 Intro(session, profile, current)
-                TodayParts(current.steps, nav)
+                TodayParts(current.steps, gauges = current.learnParts == "gauges", nav)
                 current.program?.let { program ->
                     Month(program, current.steps) {
                         run {
@@ -204,37 +206,108 @@ private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, color = Palette.text, fontWeight = FontWeight.SemiBold, modifier = modifier.semantics { heading() })
 }
 
+/** "2 phrases à écouter": what is left to do in a part. */
+private fun remaining(step: Step): String {
+    val s = if (step.left > 1) "s" else ""
+    return "${step.left} " + when (Part.of(step.key)) {
+        Part.Vocabulary -> "mot$s"
+        Part.Reading -> "passage$s à lire"
+        Part.Listening -> "phrase$s à écouter"
+        Part.Speaking -> "phrase$s à dire"
+        Part.Writing -> "phrase$s à reconstituer"
+        null -> ""
+    }
+}
+
+/** Two ways of showing the parts, for the A/B test. Nothing to open once a part is finished. */
 @Composable
-private fun TodayParts(steps: List<Step>, nav: NavHostController) {
-    SectionTitle("Aujourd'hui", Modifier.padding(start = 12.dp, top = 32.dp, bottom = 8.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun TodayParts(steps: List<Step>, gauges: Boolean, nav: NavHostController) {
+    SectionTitle("Aujourd'hui", Modifier.padding(top = 32.dp, bottom = if (gauges) 16.dp else 8.dp))
+    if (gauges) PartGauges(steps, nav) else PartButtons(steps, nav)
+    if (steps.any { it.total > 0 } && steps.none { it.left > 0 }) {
+        Text("Entraînement du jour terminé.", color = Palette.accent, fontSize = 14.sp, modifier = Modifier.padding(top = 24.dp))
+    }
+}
+
+/** Buttons that fill up with the progress of the day. */
+@Composable
+private fun PartGauges(steps: List<Step>, nav: NavHostController) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         steps.forEach { step ->
-            Column(
-                Modifier.fillMaxWidth().clip(Shape8).clickable { nav.openPart(step.key) }.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            val todo = step.left > 0
+            val color = if (todo) Palette.text else if (step.finished) Palette.accent else Palette.faint
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(Shape8)
+                    .background(if (todo) Palette.line else Color.Transparent)
+                    .drawBehind {
+                        val done = step.done.toFloat() / maxOf(1, step.total)
+                        drawRect(Palette.accent.copy(alpha = if (todo) 0.35f else 0.15f), size = Size(size.width * done, size.height))
+                    }
+                    .then(if (todo) Modifier.clickable(role = Role.Button) { nav.openPart(step.key) } else Modifier)
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Row {
-                    Text(
-                        Part.of(step.key)?.label ?: step.key,
-                        color = if (step.finished) Palette.accent else Palette.text,
-                        modifier = Modifier.weight(1f).alignByBaseline(),
-                    )
-                    Text(
-                        if (step.total > 0) "${step.done} / ${step.total}" else "Rien aujourd'hui",
-                        color = if (step.left > 0) Palette.text else Palette.accent,
-                        fontSize = 14.sp,
-                        modifier = Modifier.alignByBaseline(),
-                    )
+                Box(Modifier.size(20.dp)) {
+                    if (todo) LineIcon(AppIcon.Play, color, 20.dp) else if (step.finished) LineIcon(AppIcon.Check, color, 20.dp)
                 }
-                if (step.total > 0) ProgressLine(step.done.toFloat() / step.total)
+                Text(Part.of(step.key)?.label ?: step.key, color = color, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(if (step.total > 0) "${step.done} / ${step.total}" else "Rien aujourd'hui", color = color, fontSize = 14.sp)
             }
         }
     }
-    val next = steps.find { it.left > 0 }
-    if (next != null) {
-        Button("S'entraîner", { nav.openPart(next.key) }, Modifier.fillMaxWidth().padding(top = 16.dp))
-    } else if (steps.any { it.total > 0 }) {
-        Text("Entraînement du jour terminé.", color = Palette.accent, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp, top = 16.dp))
+}
+
+/** Ruled lines, each with its own button; the whole line can be tapped. */
+@Composable
+private fun PartButtons(steps: List<Step>, nav: NavHostController) {
+    HorizontalDivider(color = Palette.line)
+    steps.forEach { step ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .then(if (step.left > 0) Modifier.clickable(role = Role.Button) { nav.openPart(step.key) } else Modifier)
+                .heightIn(min = 72.dp)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(Part.of(step.key)?.label ?: step.key, color = Palette.text, fontWeight = FontWeight.Medium)
+                Text(
+                    when {
+                        step.left > 0 -> remaining(step)
+                        step.finished -> "${step.done} / ${step.total}"
+                        else -> "Rien aujourd'hui"
+                    },
+                    color = Palette.muted,
+                    fontSize = 14.sp,
+                )
+            }
+            if (step.left > 0) {
+                Text(
+                    if (step.done > 0) "Continuer" else "Commencer",
+                    color = Palette.accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(min = 128.dp).border(1.dp, Palette.accent, Shape8).padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            } else if (step.finished) {
+                Row(
+                    Modifier.widthIn(min = 128.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    LineIcon(AppIcon.Check, Palette.accent, 16.dp)
+                    Text("Terminé", color = Palette.accent, fontSize = 14.sp)
+                }
+            }
+        }
+        HorizontalDivider(color = Palette.line)
     }
 }
 
@@ -243,7 +316,7 @@ private fun TodayParts(steps: List<Step>, nav: NavHostController) {
 private fun Month(program: Program, steps: List<Step>, onStop: () -> Unit) {
     var asked by remember { mutableStateOf<Confirmation?>(null) }
     ConfirmDialog(asked) { asked = null }
-    Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 32.dp)) {
+    Column(Modifier.padding(top = 32.dp)) {
         val day = if (program.day <= program.duration) "Jour ${program.day} sur ${program.duration}" else "Programme de ${program.duration} jours écoulé"
         SectionTitle("$day · ${program.levelName}", Modifier.padding(bottom = 16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

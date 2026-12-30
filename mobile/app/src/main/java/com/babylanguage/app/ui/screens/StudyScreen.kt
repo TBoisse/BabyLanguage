@@ -135,7 +135,7 @@ fun StudyScreen(session: Session, nav: NavHostController) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             ) {
-                Text(if (current.total > 0) "Session du jour terminée." else "Rien à réviser aujourd'hui.", color = Palette.muted)
+                Text(if (current.total > 0) "Vocabulaire du jour terminé." else "Rien à réviser aujourd'hui.", color = Palette.muted)
                 Button("Tous les entraînements", { nav.openTraining() }, ghost = true)
             }
         }

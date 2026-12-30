@@ -3,10 +3,8 @@
 
 package com.babylanguage.app.ui.screens
 
-import android.os.SystemClock
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -34,8 +31,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,22 +42,20 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
 import androidx.navigation.NavHostController
 import com.babylanguage.app.data.Api
 import com.babylanguage.app.data.Coverage
@@ -73,33 +68,26 @@ import com.babylanguage.app.ui.components.Chip
 import com.babylanguage.app.ui.components.Empty
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Input
+import com.babylanguage.app.ui.components.LineIcon
 import com.babylanguage.app.ui.components.Loading
 import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.PageTitle
-import com.babylanguage.app.ui.components.Shape8
+import com.babylanguage.app.ui.components.StateLegend
 import com.babylanguage.app.ui.components.WordMenu
 import com.babylanguage.app.ui.components.rememberWordMenu
 import com.babylanguage.app.ui.components.wordBlocks
 import com.babylanguage.app.ui.components.wordColumns
+import java.net.URLEncoder
+import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
-import java.net.URLEncoder
-import java.util.Locale
 
 private const val PAGE = 100
 private const val SEARCH_DELAY = 350L
 
-/** Name, colour and meaning of the states, in the order of the learning. */
-private val LEGEND = listOf(
-    Triple("Inconnu", Palette.line, "Vous ne l’avez pas encore rencontré dans vos textes."),
-    Triple("Vu", Palette.strongRed, "Vous l’avez rencontré dans au moins un texte, sans choisir de l’apprendre."),
-    Triple("À apprendre", Palette.orange, "Vous l’avez choisi : il sera proposé comme nouveau mot dans Apprendre."),
-    Triple("En cours", Palette.yellow, "Vous l’avez déjà étudié : il revient régulièrement en révision."),
-    Triple("Appris", Palette.accent, "Vous l’avez marqué comme appris : il n’est plus proposé."),
-)
 private val FILTERS = listOf(
     "" to "Tous",
     "unknown" to "Inconnus",
@@ -218,13 +206,33 @@ fun VocabularyScreen(session: Session, nav: NavHostController) {
                 item { Empty("Aucun mot.") }
             }
         }
+        // Shown once the page is scrolled by half a screen.
+        val scrolled by remember(listState) {
+            derivedStateOf {
+                listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > listState.layoutInfo.viewportSize.height / 2
+            }
+        }
+        if (scrolled) BackToTop(Modifier.align(Alignment.BottomEnd)) { scope.launch { listState.animateScrollToItem(0) } }
     }
     WordMenu(menu, profile.id)
 }
 
+/** Green square with a thick arrow, 24 dp from the edges (the pages already have a margin of 16 dp). */
+@Composable
+private fun BackToTop(modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .padding(end = 8.dp, bottom = 24.dp)
+            .dropShadow(RectangleShape, Shadow(radius = 12.dp, color = Color.Black.copy(alpha = 0.5f), offset = DpOffset(0.dp, 4.dp)))
+            .size(48.dp)
+            .background(Palette.accent)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { LineIcon(AppIcon.Top, Palette.primary, 24.dp, "Remonter en haut de la page") }
+}
+
 private const val FILTERS_INDEX = 2 // after the header and the coverage
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Header(ideographic: Boolean) {
     Column(Modifier.padding(bottom = 24.dp)) {
@@ -237,58 +245,8 @@ private fun Header(ideographic: Boolean) {
             fontSize = 14.sp,
             modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
         )
-        FlowRow(Modifier.offset(x = (-4).dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LEGEND.forEach { (name, color, meaning) -> LegendItem(name, color, meaning) }
-        }
+        StateLegend()
     }
-}
-
-/** Colour and name of a state; a tap shows what it means, the next one or a tap elsewhere hides it. */
-@Composable
-private fun LegendItem(name: String, color: Color, meaning: String) {
-    var open by remember { mutableStateOf(false) }
-    var closedAt by remember { mutableLongStateOf(0L) }
-    Box {
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(6.dp))
-                // The tap that hides the bubble also arrives here: it must not show it again.
-                .clickable(onClickLabel = "Afficher la signification") { open = SystemClock.uptimeMillis() - closedAt > 500 }
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.size(12.dp).background(color))
-            Text(name, color = Palette.text, fontSize = 14.sp)
-        }
-        if (open) {
-            val margin = with(LocalDensity.current) { 16.dp.roundToPx() }
-            Popup(
-                remember(margin) { UnderAnchor(margin) },
-                onDismissRequest = {
-                    open = false
-                    closedAt = SystemClock.uptimeMillis()
-                },
-            ) {
-                Column(
-                    Modifier
-                        .width(256.dp)
-                        .background(Palette.surface, Shape8)
-                        .border(1.dp, Palette.line, Shape8)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text(name, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text(meaning, color = Palette.muted, fontSize = 14.sp)
-                }
-            }
-        }
-    }
-}
-
-/** Under what was tapped, kept inside the window. */
-private class UnderAnchor(private val margin: Int) : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
-        IntOffset(anchorBounds.left.coerceIn(margin, maxOf(margin, windowSize.width - popupContentSize.width - margin)), anchorBounds.bottom)
 }
 
 /** Share of seen / being learned / learned words among the most frequent ones. */

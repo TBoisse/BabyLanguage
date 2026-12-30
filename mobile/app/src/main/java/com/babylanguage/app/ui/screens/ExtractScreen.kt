@@ -41,15 +41,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,11 +67,14 @@ import com.babylanguage.app.data.Extraction
 import com.babylanguage.app.data.Images
 import com.babylanguage.app.data.Library
 import com.babylanguage.app.data.Profile
+import com.babylanguage.app.data.Sample
+import com.babylanguage.app.data.Samples
 import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.fileInfo
 import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.openExtraction
 import com.babylanguage.app.ui.Palette
+import com.babylanguage.app.ui.components.AppIcon
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.Check
 import com.babylanguage.app.ui.components.ConfirmDialog
@@ -74,6 +83,7 @@ import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.ImageList
 import com.babylanguage.app.ui.components.Input
 import com.babylanguage.app.ui.components.LibraryFilters
+import com.babylanguage.app.ui.components.LineIcon
 import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.PageTitle
 import com.babylanguage.app.ui.components.Pager
@@ -204,6 +214,9 @@ fun ExtractScreen(session: Session, nav: NavHostController) {
         Logo()
         Header(language)
         Library(profile.id, onOpen = { nav.openExtraction(it) })
+        OfferedTexts(profile.id, busy) { sample ->
+            launchExtraction("Extraction…") { Api.send<Extraction>("/profiles/${profile.id}/samples/${sample.key}") }
+        }
         Column(Modifier.padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SourceTabs(mode) { mode = it }
             Input(title, { title = it.take(255) }, "Titre (facultatif)")
@@ -263,6 +276,75 @@ private fun Header(language: String) {
                     Text(text, color = Palette.muted, fontSize = 14.sp)
                 }
             }
+        }
+    }
+}
+
+/** Texts written for beginners: read here, they become normal extractions once extracted. */
+@Composable
+private fun OfferedTexts(profileId: Int, busy: String?, onExtract: (Sample) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var samples by remember(profileId) { mutableStateOf<Samples?>(null) }
+    var open by rememberSaveable(profileId) { mutableStateOf(emptyList<String>()) }
+    var asked by remember { mutableStateOf<Confirmation?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(profileId) {
+        // Only an offer: nothing is shown when it cannot be loaded.
+        runCatching { samples = Api.get<Samples>("/profiles/$profileId/samples") }
+    }
+
+    fun delete(sample: Sample) {
+        asked = Confirmation("Supprimer ce texte ?", "Il ne vous sera plus proposé.", "Supprimer le texte", "Garder le texte") {
+            scope.launch {
+                try {
+                    Api.call("/profiles/$profileId/samples/${sample.key}", "DELETE")
+                    samples = samples?.let { it.copy(items = it.items - sample) }
+                    error = null
+                } catch (e: ApiException) {
+                    error = e.userMessage
+                }
+            }
+        }
+    }
+
+    ConfirmDialog(asked) { asked = null }
+    val offered = samples?.takeIf { it.items.isNotEmpty() } ?: return
+    Column(Modifier.padding(top = 32.dp)) {
+        Text(
+            buildAnnotatedString {
+                append("Textes proposés ")
+                withStyle(SpanStyle(color = Palette.faint, fontWeight = FontWeight.Normal)) { append("niveau ${offered.level}") }
+            },
+            color = Palette.text,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
+        )
+        ErrorText(error)
+        HorizontalDivider(color = Palette.line)
+        offered.items.forEach { sample ->
+            val shown = sample.key in open
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClickLabel = if (shown) "Replier" else "Lire") { open = if (shown) open - sample.key else open + sample.key }
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(sample.title, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("${sample.words} mots", color = Palette.muted, fontSize = 14.sp)
+                Box(Modifier.rotate(if (shown) 180f else 0f)) { LineIcon(AppIcon.Down, Palette.muted, 20.dp) }
+            }
+            if (shown) {
+                Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Text(sample.text, color = Palette.text, lineHeight = 26.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(busy ?: "Extraire", { onExtract(sample) }, enabled = busy == null)
+                        Button("Supprimer", { delete(sample) }, ghost = true, enabled = busy == null)
+                    }
+                }
+            }
+            HorizontalDivider(color = Palette.line)
         }
     }
 }

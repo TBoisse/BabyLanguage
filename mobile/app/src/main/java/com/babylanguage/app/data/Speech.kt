@@ -78,12 +78,19 @@ class Recorder(private val context: Context) {
         }
     }
 
-    /** The recording, or null when it is too short to hold anything. */
-    fun stop(): ByteArray? {
+    /** Loudest level (0 to 1) since the last call; 0 when nothing new was measured. */
+    fun level(): Float = try {
+        (recorder?.maxAmplitude ?: 0) / 32_767f
+    } catch (_: RuntimeException) {
+        0f
+    }
+
+    /** The recording, to be deleted by the caller, or null when it is too short to hold anything. */
+    fun stop(): File? {
         val current = recorder ?: return null
         return try {
             current.stop()
-            file?.readBytes()
+            file.also { file = null } // kept by `cancel`
         } catch (_: RuntimeException) { // stopped right after starting
             null
         } finally {
@@ -96,5 +103,38 @@ class Recorder(private val context: Context) {
         recorder = null
         file?.delete()
         file = null
+    }
+}
+
+/** Follows the levels of a recording: which ones are a voice, and since when there is none. */
+class VoiceDetector {
+    val levels = mutableListOf<Float>()
+    val voiced = mutableListOf<Boolean>()
+    private var noise: Float? = null // background level: falls at once, rises very slowly
+    private var missing = 0
+    private var lastVoice: Long? = null
+
+    val heard: Boolean get() = lastVoice != null
+
+    fun add(measured: Float, now: Long) {
+        // The recorder has nothing new from time to time: this is not a silence.
+        missing = if (measured > 0f) 0 else missing + 1
+        val level = if (measured > 0f || missing > MAX_MISSING) measured else levels.lastOrNull() ?: 0f
+        if (measured > 0f) {
+            val before = noise
+            noise = if (before == null || level < before) level else before + (level - before) * 0.001f
+        }
+        val voice = level > maxOf(MIN_VOICE, (noise ?: 0f) * 3)
+        if (voice) lastVoice = now
+        levels += level
+        voiced += voice
+    }
+
+    /** The silence before the first word does not count: time to read the sentence. */
+    fun silentFor(now: Long): Long = lastVoice?.let { now - it } ?: 0
+
+    private companion object {
+        const val MIN_VOICE = 0.03f // peak under which nothing is a voice
+        const val MAX_MISSING = 4
     }
 }

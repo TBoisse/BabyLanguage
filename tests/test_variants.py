@@ -1,6 +1,6 @@
 import pytest
 
-from babylanguage.web.routes import LEARN_PARTS, _variant
+from babylanguage.variants import LEARN_PARTS, variant
 
 
 @pytest.mark.parametrize(
@@ -15,4 +15,4 @@ from babylanguage.web.routes import LEARN_PARTS, _variant
     ],
 )
 def test_variant(account_id, preview, testing, expected):
-    assert _variant(LEARN_PARTS, account_id, preview, testing) == expected
+    assert variant(LEARN_PARTS, account_id, testing, preview) == expected

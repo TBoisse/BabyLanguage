@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -111,6 +112,8 @@ data class ExtractionDetail(
     val words: List<Word> = emptyList(),
     /** `[[text, lemma_id | null], …]`: concatenated, they give back the whole text. */
     val segments: List<JsonArray>? = null,
+    /** Japanese: for each segment, its pieces as `[text, hiragana reading | null]`. */
+    val rubies: List<List<JsonArray>>? = null,
 ) {
     val inProgress: Boolean get() = status == "pending" || status == "processing"
 
@@ -118,7 +121,18 @@ data class ExtractionDetail(
         val id = item.getOrNull(1)?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull
         item[0].jsonPrimitive.content to id
     }
+
+    /** Pieces of the whole text, one after the other: their length and their reading. */
+    fun readings(): List<Pair<Int, String?>> =
+        rubies.orEmpty().flatten().map { it[0].jsonPrimitive.content.length to it[1].jsonPrimitive.contentOrNull }
 }
+
+/** Text offered, not extracted yet. */
+@Serializable
+data class Sample(val key: String, val title: String, val text: String, val words: Int)
+
+@Serializable
+data class Samples(val level: String, val items: List<Sample>)
 
 @Serializable
 data class StudyCard(@SerialName("item_id") val itemId: Int, val word: Word, val kind: String)
@@ -169,6 +183,7 @@ data class Training(
     val choosing: Boolean = false,
     val levels: List<Level> = emptyList(),
     val usable: Int = 0, // texts to choose from
+    @SerialName("learn_parts") val learnParts: String = "buttons", // or "gauges" (A/B test, chosen by the server)
 )
 
 @Serializable
@@ -183,10 +198,14 @@ data class Exercise(
     val title: String? = null,
     /** Reading: section of the text to read, like the segments of an extraction. */
     val segments: List<JsonArray>? = null,
+    val rubies: List<List<JsonArray>>? = null,
     val sentence: String? = null,
     /** Writing: places of the sentence, null = to fill with one of `words`, otherwise a given word. */
     val places: List<String?> = emptyList(),
     val words: List<String> = emptyList(),
+    /** Writing: punctuation around the sentence. */
+    val opening: String = "",
+    val closing: String = "",
 )
 
 @Serializable

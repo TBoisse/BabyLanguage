@@ -102,6 +102,12 @@ fun NavHostController.openPart(key: String) {
     navigate("train/$key") { popUpTo(Tab.Learn.route) }
 }
 
+/** From another tab: the list of the parts, never an exercise left open. */
+fun NavHostController.openLearn() {
+    openTab(Tab.Learn)
+    openTraining()
+}
+
 /** List of the parts of the training, once one is finished. */
 fun NavHostController.openTraining() {
     popBackStack(Tab.Learn.route, inclusive = false)

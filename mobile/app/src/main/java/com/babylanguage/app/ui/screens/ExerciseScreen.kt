@@ -5,8 +5,11 @@ package com.babylanguage.app.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
@@ -67,6 +73,7 @@ import com.babylanguage.app.data.Part
 import com.babylanguage.app.data.Recorder
 import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.Speaker
+import com.babylanguage.app.data.VoiceDetector
 import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.openTraining
 import com.babylanguage.app.ui.Palette
@@ -80,6 +87,10 @@ import com.babylanguage.app.ui.components.PartHeader
 import com.babylanguage.app.ui.components.Shape8
 import com.babylanguage.app.ui.components.WordMenu
 import com.babylanguage.app.ui.components.rememberWordMenu
+import java.io.File
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -88,9 +99,12 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 
 private const val MAX_RECORDING_MS = 30_000L
+private const val SILENCE_MS = 1_300L // stops the recording once a voice was heard
+private const val TICK_MS = 50L
+private const val BARS = 48
 private val EXERCISE_KEYBOARD = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Done)
 
 @Composable
@@ -162,9 +176,9 @@ fun ExerciseScreen(session: Session, nav: NavHostController, part: Part) {
                             runCatching { Api.call("$item/listens", "POST", buildJsonObject { put("number", current.number) }) }
                         }
                     }
-                    Part.Speaking -> Speaking(current, busy, over, { error = it }) { recording ->
+                    Part.Speaking -> Speaking(current, correction, busy, over, { error = it }) { recording ->
                         request {
-                            val file = Api.FilePart("speech.m4a", recording.toRequestBody("audio/mp4".toMediaType()))
+                            val file = Api.FilePart("speech.m4a", recording.asRequestBody("audio/mp4".toMediaType()))
                             val form = Api.multipart("number" to current.number.toString(), "file" to file)
                             correction = Api.json.decodeFromString<Correction>(Api.call("$item/speech", "POST", multipart = form))
                         }
@@ -239,7 +253,7 @@ private fun Reading(profileId: Int, exercise: Exercise, onShown: () -> Unit) {
     LaunchedEffect(exercise.extractionId) {
         try {
             // The states of the words come from the extraction, the section to read from the exercise.
-            detail = Api.get<ExtractionDetail>("/extractions/${exercise.extractionId}").copy(segments = exercise.segments)
+            detail = Api.get<ExtractionDetail>("/extractions/${exercise.extractionId}").copy(segments = exercise.segments, rubies = exercise.rubies)
             onShown()
         } catch (e: ApiException) {
             error = e.userMessage
@@ -288,53 +302,163 @@ private fun Listening(
     if (!over) Button("Vérifier", { onAnswer(answer) }, Modifier.fillMaxWidth(), enabled = !busy && answer.isNotBlank())
 }
 
+/** Recording not sent yet, with its levels summed up in the bars. */
+private class Take(val file: File, val levels: List<Float>, val duration: Long, val heard: Boolean)
+
+/** Recorded, stopped by a silence, then played again, deleted or sent; kept when sending fails. */
 @Composable
-private fun Speaking(exercise: Exercise, busy: Boolean, over: Boolean, onError: (String?) -> Unit, onRecorded: (ByteArray) -> Unit) {
+private fun Speaking(
+    exercise: Exercise,
+    correction: Correction?,
+    busy: Boolean,
+    over: Boolean,
+    onError: (String?) -> Unit,
+    onSend: (File) -> Unit,
+) {
     val context = LocalContext.current
     val recorder = remember { Recorder(context) }
     var recording by remember { mutableStateOf(false) }
+    var stopAsked by remember { mutableStateOf(false) }
+    var levels by remember { mutableStateOf(emptyList<Pair<Float, Boolean>>()) } // of the bars, and whether they are green
+    var time by remember { mutableLongStateOf(0L) }
+    var heard by remember { mutableStateOf(false) }
+    var take by remember { mutableStateOf<Take?>(null) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) } // while the recording is played
     var tried by remember { mutableStateOf(false) }
-    DisposableEffect(recorder) { onDispose { recorder.cancel() } }
+
+    fun stopPlaying() {
+        player?.release()
+        player = null
+    }
+
+    fun discard() {
+        stopPlaying()
+        take?.file?.delete()
+        take = null
+    }
+    DisposableEffect(recorder) {
+        onDispose {
+            recorder.cancel()
+            discard()
+        }
+    }
+    LaunchedEffect(correction) { discard() } // sent and corrected
 
     fun start() {
         onError(null)
         try {
             recorder.start()
+            levels = emptyList()
+            time = 0
+            heard = false
+            stopAsked = false
             recording = true
         } catch (e: ApiException) {
             onError(e.userMessage)
         }
     }
-
-    fun stop() {
-        recording = false
-        tried = true
-        val data = recorder.stop()
-        if (data == null) onError("Enregistrement trop court") else onRecorded(data)
-    }
-
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) start() else onError("Accès au micro refusé")
     }
     LaunchedEffect(recording) {
-        if (recording) {
-            delay(MAX_RECORDING_MS)
-            stop()
+        if (!recording) return@LaunchedEffect
+        val started = SystemClock.elapsedRealtime()
+        val detector = VoiceDetector()
+        recorder.level() // the first measure is always 0
+        do {
+            delay(TICK_MS)
+            val now = SystemClock.elapsedRealtime()
+            detector.add(recorder.level(), now)
+            levels = detector.levels.zip(detector.voiced).takeLast(BARS)
+            time = now - started
+            heard = detector.heard
+        } while (!stopAsked && detector.silentFor(now) < SILENCE_MS && time < MAX_RECORDING_MS)
+        // Only changed here: it restarts this effect, which must first keep the recording.
+        recording = false
+        tried = true
+        val file = recorder.stop()
+        if (file == null) {
+            onError("Enregistrement trop court")
+        } else {
+            take = Take(file, summary(detector.levels), time, detector.heard)
+        }
+    }
+    LaunchedEffect(player) {
+        val current = player ?: return@LaunchedEffect
+        while (player === current) { // released otherwise
+            time = current.currentPosition.toLong()
+            delay(TICK_MS)
+        }
+    }
+
+    fun play(recorded: Take) {
+        if (player != null) return stopPlaying()
+        val created = MediaPlayer()
+        try {
+            created.setDataSource(recorded.file.path)
+            created.setOnCompletionListener { stopPlaying() }
+            created.prepare()
+            created.start()
+            time = 0
+            player = created
+        } catch (_: Exception) {
+            created.release()
+            onError("Lecture impossible")
         }
     }
 
     Text(exercise.sentence.orEmpty(), color = Palette.text, fontSize = 24.sp, lineHeight = 36.sp)
     if (over) return
+    val current = take
+    if (recording || current != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val shownTime = if (current != null && player == null) current.duration else time
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val bars = when {
+                    current == null -> levels
+                    player == null -> current.levels.map { it to true }
+                    else -> current.levels.mapIndexed { i, level -> level to (i * current.duration <= time * BARS) }
+                }
+                Levels(bars, Modifier.weight(1f))
+                Text(String.format(Locale.FRANCE, "%.1f s", shownTime / 1000f), color = Palette.muted, fontSize = 14.sp)
+            }
+            Text(
+                when {
+                    current?.heard == true -> "Voix enregistrée"
+                    current != null -> "Aucune voix détectée : réécoutez avant d'envoyer"
+                    heard -> "Voix captée"
+                    else -> "Parlez, l'enregistrement s'arrête après 1,3 s de silence"
+                },
+                color = Palette.muted,
+                fontSize = 14.sp,
+            )
+        }
+    }
+    if (current != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(if (player != null) "Arrêter la lecture" else "Réécouter", { play(current) }, Modifier.fillMaxWidth(), ghost = true, enabled = !busy)
+            Button("Supprimer l'enregistrement", ::discard, Modifier.fillMaxWidth(), ghost = true, enabled = !busy)
+            Button(
+                if (busy) "Analyse…" else "Envoyer",
+                {
+                    stopPlaying()
+                    onSend(current.file)
+                },
+                Modifier.fillMaxWidth(),
+                enabled = !busy,
+            )
+        }
+        return
+    }
     Button(
         when {
             recording -> "Arrêter"
-            busy -> "Analyse…"
             tried -> "Recommencer"
             else -> "Enregistrer"
         },
         {
             when {
-                recording -> stop()
+                recording -> stopAsked = true
                 ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> start()
                 else -> permission.launch(Manifest.permission.RECORD_AUDIO)
             }
@@ -343,6 +467,35 @@ private fun Speaking(exercise: Exercise, busy: Boolean, over: Boolean, onError: 
         ghost = true,
         enabled = recording || !busy,
     )
+}
+
+/** The whole recording in the bars: loudest level of each part. */
+private fun summary(levels: List<Float>): List<Float> {
+    val size = maxOf(1f, levels.size / BARS.toFloat())
+    return List(BARS) { i ->
+        val from = (i * size).toInt().coerceAtMost(levels.size)
+        val to = ceil((i + 1) * size).toInt().coerceIn(from, levels.size)
+        levels.subList(from, to).maxOrNull() ?: 0f
+    }
+}
+
+/** Levels as vertical bars; the ones not measured yet are the lowest. */
+@Composable
+private fun Levels(levels: List<Pair<Float, Boolean>>, modifier: Modifier) {
+    Canvas(modifier.height(48.dp)) {
+        val gap = 2.dp.toPx()
+        val width = (size.width - gap * (BARS - 1)) / BARS
+        repeat(BARS) { i ->
+            val (level, green) = levels.getOrNull(i) ?: (0f to false)
+            val height = size.height * (sqrt(level) * 1.1f).coerceIn(0.06f, 1f)
+            drawRoundRect(
+                if (green) Palette.accent else Palette.slot,
+                Offset(i * (width + gap), (size.height - height) / 2),
+                Size(width, height),
+                CornerRadius(width / 2),
+            )
+        }
+    }
 }
 
 /** Words to put back in order: a tapped one goes to the first free place, a placed one goes back
@@ -357,6 +510,8 @@ private fun Writing(exercise: Exercise, correction: Correction?, busy: Boolean, 
     LaunchedEffect(correction) {
         marks = filled.withIndex().mapNotNull { (place, word) -> word?.let { it to (correction?.placed?.getOrNull(place) ?: return@let null) } }.toMap()
     }
+    // The word in the first place takes a capital, whichever it is.
+    fun shown(place: Int, word: String) = if (place == 0) word.replaceFirstChar { it.uppercase() } else word
     val bank = exercise.words.indices - filled.filterNotNull().toSet()
     var bankHeight by remember { mutableIntStateOf(0) } // the button does not move
 
@@ -372,27 +527,31 @@ private fun Writing(exercise: Exercise, correction: Correction?, busy: Boolean, 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             exercise.places.forEachIndexed { place, given ->
                 val word = filled[place]
-                Box(
-                    Modifier
-                        .height(TILE_HEIGHT)
-                        .widthIn(min = 64.dp)
-                        .drawBehind {
-                            val line = 1.dp.toPx()
-                            if (given == null) drawRect(Palette.slot, Offset(0f, size.height - line), Size(size.width, line))
-                        },
-                    contentAlignment = Alignment.Center,
-                    propagateMinConstraints = true,
-                ) {
-                    when {
-                        given != null -> Text(
-                            given,
-                            color = Palette.text,
-                            fontSize = 18.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.wrapContentHeight().padding(horizontal = 4.dp),
-                        )
-                        word != null -> Tile(exercise.words[word], marks[word]) { move(word) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (place == 0) Punctuation(exercise.opening)
+                    Box(
+                        Modifier
+                            .height(TILE_HEIGHT)
+                            .widthIn(min = if (given == null && word == null) 64.dp else 0.dp)
+                            .drawBehind {
+                                val line = 1.dp.toPx()
+                                if (given == null) drawRect(Palette.slot, Offset(0f, size.height - line), Size(size.width, line))
+                            },
+                        contentAlignment = Alignment.Center,
+                        propagateMinConstraints = true,
+                    ) {
+                        when {
+                            given != null -> Text(
+                                shown(place, given),
+                                color = Palette.text,
+                                fontSize = 18.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.wrapContentHeight().padding(horizontal = 4.dp),
+                            )
+                            word != null -> Tile(shown(place, exercise.words[word]), marks[word]) { move(word) }
+                        }
                     }
+                    if (place == exercise.places.lastIndex) Punctuation(exercise.closing)
                 }
             }
         }
@@ -413,6 +572,12 @@ private fun Writing(exercise: Exercise, correction: Correction?, busy: Boolean, 
 }
 
 private val TILE_HEIGHT = 44.dp
+
+/** Around the sentence, given. */
+@Composable
+private fun Punctuation(text: String) {
+    if (text.isNotEmpty()) Text(text, color = Palette.text, fontSize = 18.sp)
+}
 
 /** Word that can be moved; `right` null = not corrected. */
 @Composable

@@ -118,10 +118,10 @@ fun ProfileScreen(session: Session) {
                 Words(session, profile, counts[profile.id].orEmpty()) {
                     val pair = "${session.languageName(profile.sourceLang)} → ${session.languageName(profile.targetLang)}"
                     asked = Confirmation(
-                        "Supprimer le profil $pair ?",
+                        "Supprimer la session $pair ?",
                         "Ses extractions et toute sa progression seront perdues.",
-                        "Supprimer le profil",
-                        "Garder le profil",
+                        "Supprimer la session",
+                        "Garder la session",
                     ) {
                         attempt {
                             Api.call("/profiles/${profile.id}", "DELETE")
@@ -141,7 +141,7 @@ fun ProfileScreen(session: Session) {
             onDelete = {
                 asked = Confirmation(
                     "Supprimer le compte ?",
-                    "Tous vos profils, vos extractions et votre progression seront supprimés définitivement.",
+                    "Toutes vos sessions, vos extractions et votre progression seront définitivement supprimées.",
                     "Supprimer mon compte",
                     "Garder mon compte",
                 ) { attempt { session.deleteAccount() } }
@@ -160,8 +160,11 @@ private fun TextAction(label: String, color: Color, modifier: Modifier = Modifie
 @Composable
 private fun Words(session: Session, profile: Profile, counts: Map<String, Int>, onDelete: () -> Unit) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        ProfilePair(session, profile, Modifier.alignByBaseline())
-        TextAction("Supprimer le profil", Palette.faint, Modifier.alignByBaseline(), onDelete)
+        Row(Modifier.alignByBaseline(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Session en cours :", color = Palette.muted)
+            ProfilePair(session, profile, Modifier)
+        }
+        TextAction("Supprimer la session", Palette.faint, Modifier.alignByBaseline(), onDelete)
     }
     val known = counts[Status.KNOWN] ?: 0
     Row {
@@ -292,7 +295,7 @@ private fun Languages(session: Session, counts: Map<Int, Map<String, Int>>) {
             }
         }
         Text(
-            "Ajouter une langue",
+            "Ajouter une session",
             color = Palette.accent,
             modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { adding = !adding }.padding(vertical = 10.dp),
         )
@@ -304,7 +307,7 @@ private fun Languages(session: Session, counts: Map<Int, Map<String, Int>>) {
                     Select(codes, source, session::languageName) { source = it }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Label("Traduit en")
+                    Label("Langue de référence")
                     Select(codes, target, session::languageName) { target = it }
                 }
                 if (error != null) Text(error.orEmpty(), color = Palette.red, fontSize = 14.sp)

@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Form, HTTPException, Query, Response, UploadFile, status
 
+from babylanguage.api.extraction import readings
 from babylanguage.api.schemas import (
     CheckIn,
     CorrectionOut,
@@ -16,6 +17,7 @@ from babylanguage.api.schemas import (
     SpeechOut,
     TrainingOut,
 )
+from babylanguage.config import get_settings
 from babylanguage.db import SessionDep
 from babylanguage.models import Account, Extraction, Profile, ProgramItem, SourceType
 from babylanguage.nlp.exercises import (
@@ -23,6 +25,7 @@ from babylanguage.nlp.exercises import (
     correct,
     correct_order,
     masked,
+    outer_punctuation,
     split_tiles,
 )
 from babylanguage.nlp.media import MediaError, transcribe_speech
@@ -41,6 +44,7 @@ from babylanguage.training import (
     day_number,
     hint_limit,
 )
+from babylanguage.variants import LEARN_PARTS, variant
 
 # Parts of the training, in the order they are done.
 PART_LABELS = {
@@ -72,6 +76,7 @@ async def _training(
         "program": None,
         "steps": await programs.training_steps(db, profile, today),
         "choosing": programs.needs_program(profile, program),
+        "learn_parts": variant(LEARN_PARTS, account.id, get_settings().learn_parts_ab_test),
     }
     if program:
         state["program"] = {
@@ -168,12 +173,14 @@ async def get_exercise(
     }
     if kind == ExerciseKind.READING:
         extraction = await db.get_one(Extraction, item.extraction_id)
+        segments = await programs.reading_segments(
+            program, exercise, extraction, profile.source_lang
+        )
         return result | {
             "extraction_id": extraction.id,
             "title": extraction.display_title,
-            "segments": await programs.reading_segments(
-                program, exercise, extraction, profile.source_lang
-            ),
+            "segments": segments,
+            "rubies": await readings(profile, segments),
         }
     if kind != ExerciseKind.WRITING:
         return result | {"sentence": item.sentence}
@@ -182,7 +189,15 @@ async def get_exercise(
     # `parts` and `hints`: apps that only know the former exercise (blanks to fill) show the
     # words above a single field, in which the whole sentence is typed.
     every_word = sorted([*words, *filter(None, places)], key=str.casefold)
-    return result | {"places": places, "words": words, "parts": ["", ""], "hints": every_word}
+    opening, closing = outer_punctuation(item.sentence, profile.source_lang)
+    return result | {
+        "places": places,
+        "words": words,
+        "opening": opening,
+        "closing": closing,
+        "parts": ["", ""],
+        "hints": every_word,
+    }
 
 
 async def _owned_item(

@@ -1,6 +1,5 @@
 """HTML pages (Jinja2). Interactive actions go through the JSON API (auth cookie)."""
 
-import asyncio
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode
@@ -31,12 +30,10 @@ from babylanguage.languages import LANGUAGES
 from babylanguage.models import (
     Account,
     Extraction,
-    ExtractionStatus,
     Profile,
     SourceType,
     WordStatus,
 )
-from babylanguage.nlp import japanese
 from babylanguage.nlp.exercises import outer_punctuation
 from babylanguage.security import COOKIE_NAME, OptionalAccount, create_token
 from babylanguage.services import planning, samples, vocabulary
@@ -53,6 +50,7 @@ from babylanguage.training import (
     Level,
     day_number,
 )
+from babylanguage.variants import EXTRACT_INTROS, LEARN_PARTS, variant
 
 PROFILE_COOKIE = "profile_id"
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
@@ -270,19 +268,6 @@ async def word_rows_partial(
 # --- Extraction --------------------------------------------------------------------------
 
 
-# Variants for A/B tests: title and description of the extraction page, parts of today's
-# training on the learning page.
-EXTRACT_INTROS = ("steps", "numbers", "example")
-LEARN_PARTS = ("buttons", "gauges")
-
-
-def _variant(variants: tuple[str, ...], account_id: int, preview: str, testing: bool) -> str:
-    """The first variant for everybody; during the test, always the same one for an account."""
-    if preview in variants:
-        return preview
-    return variants[account_id % len(variants)] if testing else variants[0]
-
-
 def _source_type(value: str) -> SourceType | None:
     return SourceType(value) if value in {s.value for s in SourceType} else None
 
@@ -298,9 +283,8 @@ async def extract_page(
     page: int = 1,
     intro: str = "",  # preview of a variant
 ):
-    intro = _variant(
-        EXTRACT_INTROS, profile.account_id, intro, get_settings().extract_intro_ab_test
-    )
+    testing = get_settings().extract_intro_ab_test
+    intro = variant(EXTRACT_INTROS, profile.account_id, testing, intro)
     source_type = _source_type(source)
     return render(
         request,
@@ -334,13 +318,9 @@ async def extract_text(
 
 @router.post("/extract/samples/{key}")
 async def extract_sample(db: SessionDep, profile: WebProfile, key: str):
-    """A text offered becomes a normal extraction, and is not offered any more."""
-    sample = next((s for s in samples.offered(profile) if s.key == key), None)
-    if sample is None:
+    extraction = await extraction_api.create_sample_extraction(db, profile, key)
+    if extraction is None:
         return RedirectResponse("/extract", status_code=303)
-    extraction = await extraction_api.create_text_extraction(db, profile, sample.text, sample.title)
-    if extraction.status == ExtractionStatus.DONE:
-        await samples.mark_done(db, profile, key)
     return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
 
 
@@ -415,13 +395,6 @@ async def extract_delete(
     return RedirectResponse("/extract", status_code=303)
 
 
-async def _rubies(profile: Profile, segments: list | None) -> list | None:
-    """Readings shown above the kanji of an annotated text (Japanese only)."""
-    if profile.source_lang != "ja" or not segments:
-        return None
-    return await asyncio.to_thread(japanese.furigana, [text for text, _ in segments])
-
-
 @router.get("/extract/{extraction_id}")
 async def extraction_page(
     request: Request, db: SessionDep, account: WebAccount, extraction_id: int
@@ -436,7 +409,7 @@ async def extraction_page(
         extraction=extraction,
         words=detail["words"],
         segments=detail["segments"],
-        rubies=await _rubies(profile, detail["segments"]),
+        rubies=await extraction_api.readings(profile, detail["segments"]),
         by_id={w.lemma_id: w for w in detail["words"]},
     )
 
@@ -486,7 +459,7 @@ async def learn_page(
         reading_words=READING_WORDS,
         level=level,
         error=error,
-        parts=_variant(LEARN_PARTS, account.id, parts, get_settings().learn_parts_ab_test),
+        parts=variant(LEARN_PARTS, account.id, get_settings().learn_parts_ab_test, parts),
         **choice,
     )
 
@@ -542,7 +515,7 @@ async def exercise_page(
         context = {
             "title": extraction.display_title,
             "segments": segments,
-            "rubies": await _rubies(profile, segments),
+            "rubies": await extraction_api.readings(profile, segments),
             "by_id": {w.lemma_id: w for w in detail["words"]},
         }
     elif kind == ExerciseKind.WRITING:

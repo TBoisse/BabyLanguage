@@ -8,6 +8,7 @@ from pydantic_core import PydanticCustomError
 from babylanguage.models import ExtractionStatus, SourceType, WordStatus
 from babylanguage.services.vocabulary import WordAction
 from babylanguage.training import ExerciseKind, Level
+from babylanguage.variants import LEARN_PARTS
 
 
 class ORM(BaseModel):
@@ -147,6 +148,22 @@ class ExtractionDetailOut(ExtractionOut):
     words: list[WordOut]
     # Annotated text: [text, lemma_id | None]; each word's state is in `words`.
     segments: list[tuple[str, int | None]] | None = None
+    # Japanese: for each segment, its pieces as [text, hiragana reading of its kanji | None].
+    rubies: list[list[tuple[str, str | None]]] | None = None
+
+
+class SampleOut(ORM):
+    """Text offered to a learner (see `services/samples.py`)."""
+
+    key: str
+    title: str
+    text: str
+    words: int
+
+
+class SamplesOut(BaseModel):
+    level: str
+    items: list[SampleOut]  # neither extracted nor deleted yet
 
 
 class LibraryOut(ORM):
@@ -270,6 +287,7 @@ class TrainingOut(BaseModel):
     levels: list[LevelOut] = []
     texts: list[ProgramTextOut] = []  # all of them; see also `GET …/program/texts`
     usable: int = 0  # number of texts to choose from
+    learn_parts: str = LEARN_PARTS[0]  # way of showing `steps` (A/B test, `variants.py`)
 
 
 class ProgramIn(BaseModel):
@@ -289,10 +307,13 @@ class ExerciseOut(BaseModel):
     title: str | None = None  # reading
     # Reading: section of the text to read, same shape as the segments of the extraction.
     segments: list[tuple[str, int | None]] | None = None
+    rubies: list[list[tuple[str, str | None]]] | None = None  # see `ExtractionDetailOut`
     sentence: str | None = None  # listening (to be spoken) and speaking
     # Writing: places of the sentence, null = to fill with one of `words`, otherwise a hint.
     places: list[str | None] = []
     words: list[str] = []
+    opening: str = ""  # punctuation around the sentence
+    closing: str = ""
     # Writing, for the apps that only know the former exercise (see `get_exercise`).
     parts: list[str] = []
     hints: list[str | None] = []

@@ -1,7 +1,16 @@
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select
 
 from babylanguage.api.schemas import (
@@ -11,14 +20,16 @@ from babylanguage.api.schemas import (
     ExtractionsDeleteOut,
     ExtractionTitleIn,
     LibraryOut,
+    SamplesOut,
     TextExtractionIn,
     YoutubeExtractionIn,
 )
 from babylanguage.db import SessionDep
 from babylanguage.models import Extraction, ExtractionStatus, Profile, SourceType
+from babylanguage.nlp import japanese
 from babylanguage.nlp.media import MediaError, youtube_video_id
 from babylanguage.security import CurrentAccount
-from babylanguage.services import uploads, vocabulary
+from babylanguage.services import samples, uploads, vocabulary
 from babylanguage.services.common import get_owned_profile
 from babylanguage.services.extraction import (
     ExtractionInProgram,
@@ -67,6 +78,13 @@ async def extraction_detail(db: SessionDep, profile: Profile, extraction: Extrac
     }
 
 
+async def readings(profile: Profile, segments: list | None) -> list | None:
+    """Readings shown above the kanji of an annotated text (Japanese only)."""
+    if profile.source_lang != "ja" or not segments:
+        return None
+    return await asyncio.to_thread(japanese.furigana, [text for text, _ in segments])
+
+
 async def create_text_extraction(
     db: SessionDep, profile: Profile, text: str, title: str | None = None
 ) -> Extraction:
@@ -76,6 +94,18 @@ async def create_text_extraction(
     )
     await run_extraction(extraction.id)
     await db.refresh(extraction)
+    return extraction
+
+
+async def create_sample_extraction(db: SessionDep, profile: Profile, key: str) -> Extraction | None:
+    """A text offered becomes a normal extraction, and is not offered any more. None when it is
+    not offered (any more)."""
+    sample = next((s for s in samples.offered(profile) if s.key == key), None)
+    if sample is None:
+        return None
+    extraction = await create_text_extraction(db, profile, sample.text, sample.title)
+    if extraction.status == ExtractionStatus.DONE:
+        await samples.mark_done(db, profile, key)
     return extraction
 
 
@@ -290,6 +320,37 @@ async def get_library(
     return await library_page(db, profile, source, q, page)
 
 
+@router.get("/profiles/{profile_id}/samples", response_model=SamplesOut)
+async def get_samples(profile_id: int, db: SessionDep, account: CurrentAccount):
+    """Texts offered to the learner; they are not extracted yet."""
+    profile = await get_owned_profile(db, account, profile_id)
+    return {"level": samples.LEVEL, "items": samples.offered(profile)}
+
+
+def _sample_not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Texte introuvable")
+
+
+@router.post("/profiles/{profile_id}/samples/{key}", response_model=ExtractionOut, status_code=201)
+async def post_sample(profile_id: int, key: str, db: SessionDep, account: CurrentAccount):
+    """Extracts a text offered."""
+    profile = await get_owned_profile(db, account, profile_id)
+    extraction = await create_sample_extraction(db, profile, key)
+    if extraction is None:
+        raise _sample_not_found()
+    return extraction
+
+
+@router.delete("/profiles/{profile_id}/samples/{key}", status_code=204)
+async def delete_sample(profile_id: int, key: str, db: SessionDep, account: CurrentAccount):
+    """The text is not offered any more."""
+    profile = await get_owned_profile(db, account, profile_id)
+    if all(s.key != key for s in samples.offered(profile)):
+        raise _sample_not_found()
+    await samples.mark_done(db, profile, key)
+    return Response(status_code=204)
+
+
 async def get_owned_extraction(
     db: SessionDep, account, extraction_id: int
 ) -> tuple[Profile, Extraction]:
@@ -303,7 +364,8 @@ async def get_owned_extraction(
 @router.get("/extractions/{extraction_id}", response_model=ExtractionDetailOut)
 async def get_extraction(extraction_id: int, db: SessionDep, account: CurrentAccount):
     profile, extraction = await get_owned_extraction(db, account, extraction_id)
-    return await extraction_detail(db, profile, extraction)
+    detail = await extraction_detail(db, profile, extraction)
+    return {**detail, "rubies": await readings(profile, detail["segments"])}
 
 
 @router.patch("/extractions/{extraction_id}", response_model=ExtractionOut)

@@ -62,6 +62,7 @@ import com.babylanguage.app.data.Profile
 import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.Status
 import com.babylanguage.app.data.userMessage
+import com.babylanguage.app.openLearn
 import com.babylanguage.app.openPart
 import com.babylanguage.app.openTab
 import com.babylanguage.app.ui.Palette
@@ -256,9 +257,8 @@ private fun Today(session: Session, profile: Profile, planning: Planning, nav: N
                 }
             }
         }
-        val next = steps.find { it.left > 0 }
         when {
-            next != null -> Button("S'entraîner", { nav.openPart(next.key) }, Modifier.fillMaxWidth())
+            steps.any { it.left > 0 } -> Button("S'entraîner", nav::openLearn, Modifier.fillMaxWidth())
             steps.isNotEmpty() -> Text("Entraînement du jour terminé.", color = Palette.accent, fontSize = 14.sp)
             planning.training.isEmpty() -> Button("Choisir un programme", { nav.openTab(Tab.Learn) }, Modifier.fillMaxWidth(), ghost = true)
             else -> Text("Rien à faire aujourd'hui.", color = Palette.muted, fontSize = 14.sp)

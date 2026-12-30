@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class AppIcon(val strokes: List<String>, val dots: List<String> = emptyList()) {
+enum class AppIcon(val strokes: List<String>, val dots: List<String> = emptyList(), val thick: Boolean = false) {
     Planning(listOf("M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M16 2v4M8 2v4M3 10h18")),
     Extract(
         listOf(
@@ -28,6 +28,10 @@ enum class AppIcon(val strokes: List<String>, val dots: List<String> = emptyList
     More(emptyList(), listOf(circle(5f, 12f, 1.2f), circle(12f, 12f, 1.2f), circle(19f, 12f, 1.2f))),
     Back(listOf("M19 12H5M12 19l-7-7 7-7")),
     Forward(listOf("M5 12h14M12 5l7 7-7 7")),
+    Check(listOf("m5 12 5 5 9-10")),
+    Top(listOf("M12 22V4M4 12l8-8 8 8"), thick = true),
+    Down(listOf("m6 9 6 6 6-6")),
+    Play(emptyList(), listOf("M7 4v16l13-8z")),
     Search(listOf(circle(11f, 11f, 7f), "m21 21-4.3-4.3")),
     ;
 
@@ -38,9 +42,9 @@ enum class AppIcon(val strokes: List<String>, val dots: List<String> = emptyList
             builder.addPath(
                 addPathNodes(it),
                 stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.8f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
+                strokeLineWidth = if (thick) 4f else 1.8f,
+                strokeLineCap = if (thick) StrokeCap.Butt else StrokeCap.Round,
+                strokeLineJoin = if (thick) StrokeJoin.Miter else StrokeJoin.Round,
             )
         }
         dots.forEach { builder.addPath(addPathNodes(it), fill = SolidColor(Color.Black)) }

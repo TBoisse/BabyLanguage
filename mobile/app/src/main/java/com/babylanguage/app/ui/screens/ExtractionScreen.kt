@@ -60,6 +60,7 @@ import com.babylanguage.app.ui.components.Empty
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Loading
 import com.babylanguage.app.ui.components.Logo
+import com.babylanguage.app.ui.components.StateLegend
 import com.babylanguage.app.ui.components.WordMenu
 import com.babylanguage.app.ui.components.rememberWordMenu
 import com.babylanguage.app.ui.components.wordBlocks
@@ -185,6 +186,7 @@ fun ExtractionScreen(session: Session, nav: NavHostController, id: Int) {
                         }
                     }
                     if (view == "words" || !hasText) {
+                        if (rows.isNotEmpty()) item { Description(ideographic = session.languages[session.profile?.sourceLang]?.ideographic == true) }
                         wordBlocks(rows, columns) { menu.open(it) }
                         if (rows.isEmpty()) item { Empty("Aucun mot retenu dans cette source.") }
                     } else {
@@ -195,6 +197,22 @@ fun ExtractionScreen(session: Session, nav: NavHostController, id: Int) {
         }
     }
     session.profile?.let { WordMenu(menu, it.id) }
+}
+
+/** What the blocks show, and their order. */
+@Composable
+private fun Description(ideographic: Boolean) {
+    Column(Modifier.padding(bottom = 16.dp)) {
+        Text(
+            "Chaque bloc donne le rang du mot dans la langue, sa ${if (ideographic) "lecture, sa " else ""}traduction, " +
+                "ses occurrences dans la source et vos rencontres. Les mots les plus présents dans le texte extrait viennent en premier. " +
+                "La couleur indique où vous en êtes.",
+            color = Palette.muted,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        StateLegend()
+    }
 }
 
 private fun copyText(context: Context, detail: ExtractionDetail) {
