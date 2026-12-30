@@ -40,4 +40,8 @@
   {{ word_list(words, "Aucun mot. Lancez le seed des fréquences ou une extraction.") }}
   {% if words | length >= page_size %}<div id="word-sentinel" class="h-10"></div>{% endif %}
 </div>
+{# Shown once the page is scrolled; above the bottom bar on phones. #}
+<button type="button" id="back-to-top" hidden aria-label="Remonter en haut de la page" class="fixed right-6 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 grid size-12 place-items-center bg-accent text-primary shadow-[0_4px_12px_rgb(0_0_0/0.5)] transition-colors hover:bg-green-400 md:right-8 md:bottom-8">
+  <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><path d="M12 22V4M4 12l8-8 8 8"/></svg>
+</button>
 {% endblock %}

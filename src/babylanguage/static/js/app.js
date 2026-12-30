@@ -155,6 +155,21 @@ confirmDialog?.addEventListener("click", (event) => {
   toConfirm.form.requestSubmit(toConfirm);
 });
 
+/* --- Vocabulary: back to the top of the page ------------------------------------------ */
+
+function setUpBackToTop() {
+  const button = document.getElementById("back-to-top");
+  if (!button) return;
+  const update = () => { button.hidden = window.scrollY < window.innerHeight / 2; };
+  window.addEventListener("scroll", update, { passive: true });
+  update(); // position restored by the browser
+  button.addEventListener("click", () => {
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
+  });
+}
+setUpBackToTop();
+
 /* --- Vocabulary: filters and infinite scroll ------------------------------------------ */
 
 const vocabulary = document.getElementById("vocabulary");
