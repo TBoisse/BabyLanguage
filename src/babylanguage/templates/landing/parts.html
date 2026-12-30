@@ -1,0 +1,84 @@
+{# Visuals of the site reused by the introduction pages. The ranks, base forms and readings are the
+   ones the site gives; the translations are cut to their first meaning. #}
+
+{# Vocabulary section: English words and their rank. #}
+{% set WORDS = {
+  "get": (2, "obtenir"), "make": (4, "faire"), "go": (5, "aller"), "say": (6, "dire"), "time": (7, "temps"),
+  "good": (9, "bon"), "see": (11, "voir"), "know": (12, "savoir"), "year": (14, "année"), "new": (15, "nouveau"),
+  "work": (22, "travailler"), "look": (26, "regarder"), "day": (29, "jour"), "give": (31, "donner"),
+  "find": (33, "trouver"), "world": (60, "monde"), "friend": (108, "ami"), "city": (118, "ville"),
+  "night": (133, "nuit"), "book": (146, "livre"), "open": (159, "ouvrir"), "water": (191, "eau"),
+  "light": (258, "lumière"), "walk": (299, "marcher"), "street": (334, "rue"), "morning": (364, "matin"),
+  "travel": (505, "voyager"), "dream": (628, "rêve"), "river": (686, "fleuve"), "laugh": (768, "rire"),
+  "bridge": (1184, "pont"), "forest": (1335, "forêt"), "bread": (2229, "pain"), "whisper": (3693, "chuchoter"),
+  "lighthouse": (7877, "phare"),
+} %}
+
+{# Text as segments: a string, or (form in the text, base form) for a vocabulary word. #}
+{% set MARKET = [("朝", "朝"), "、", ("市場", "市場"), "で", ("パン", "パン"), "を", ("買って", "買う"), "、", ("海", "海"), "まで", ("歩く", "歩く"), "。"] %}
+{% set RAIN = ["La ", ("lluvia", "lluvia"), " ", ("cae", "caer"), " sobre la ", ("ciudad", "ciudad"), " y la ", ("calle", "calle"), " ", ("huele", "oler"), " a ", ("mar", "mar"), "."] %}
+
+{% set CITY = {"fr": "ville", "en": "city", "es": "ciudad", "it": "città", "el": "πόλη", "ru": "город", "ja": "町", "pt": "cidade", "nb": "by"} %}
+
+{% set ARTICLES = {"fr": "le français", "en": "l'anglais", "es": "l'espagnol", "it": "l'italien", "el": "le grec", "ru": "le russe", "ja": "le japonais", "pt": "le portugais", "nb": "le norvégien"} %}
+{% set PAGES = [
+  ("vocabulary", "vocabulaire", "Vocabulaire", "Les mots de la langue, du plus au moins fréquent."),
+  ("extract", "extraire", "Extraire", "Les mots de vos textes, vidéos et images."),
+  ("learn", "apprendre", "Apprendre", "Un entraînement court, chaque jour."),
+] %}
+
+{# Block of a word, as on the vocabulary page. #}
+{% macro word(text, state="unknown", cls="") -%}
+<li data-tile data-state="{{ state }}" class="word-row flex flex-col justify-between gap-1 p-2 transition-colors duration-500 {{ cls }}">
+  <span class="text-[40px] leading-none font-extrabold tracking-tighter tabular-nums">{{ WORDS[text][0] }}</span>
+  <span class="flex min-w-0 flex-col"><span lang="en" class="truncate text-xl leading-tight font-extrabold">{{ text }}</span><span class="truncate text-sm">{{ WORDS[text][1] }}</span></span>
+</li>
+{%- endmacro %}
+
+{# Annotated text; `state` is the colour shown without animation. #}
+{% macro chips(segments, state="seen") -%}
+{% for s in segments %}{% if s is string %}{{ s }}{% else %}<span class="word-chip pointer-events-none transition-colors duration-300" data-chip="{{ s[1] }}" data-state="{{ state }}">{{ s[0] }}</span>{% endif %}{% endfor %}
+{%- endmacro %}
+
+{% macro cta() -%}
+<a href="/register" class="btn-accent px-6 py-3">Créer un compte</a>
+{%- endmacro %}
+
+{# --- Exercises: played by the visitor, or on their own inside an `inert` parent --- #}
+
+{% macro card_exercise() -%}
+<div data-card="{{ [["noche", "nuit"], ["lluvia", "pluie"], ["ventana", "fenêtre"], ["silencio", "silence"]] | tojson | forceescape }}" class="flex h-full flex-col gap-4">
+  <div class="flex items-center gap-3 text-sm text-neutral-400"><span class="h-1 flex-1 overflow-hidden rounded-full bg-line"><span data-progress class="block h-full bg-accent transition-all duration-500" style="width:0"></span></span><span data-progress-text class="tabular-nums">0 / 4</span></div>
+  <div class="flex flex-1 flex-col items-center justify-center gap-3 py-4"><span data-word lang="es" class="text-5xl font-semibold">noche</span><span data-translation class="text-xl text-accent">nuit</span></div>
+  <div class="grid h-12"><button type="button" data-reveal class="btn-ghost invisible col-start-1 row-start-1">Afficher</button>
+  <div data-ratings class="col-start-1 row-start-1 grid grid-cols-4 gap-2 text-sm *:px-1">
+    <button type="button" data-rate="again" class="btn border border-red-500/40 text-red-400 hover:bg-red-500/10">Encore</button>
+    <button type="button" data-rate="hard" class="btn border border-yellow-400/40 text-yellow-300 hover:bg-yellow-400/10">Difficile</button>
+    <button type="button" data-rate="good" class="btn-accent">Correct</button>
+    <button type="button" data-rate="easy" class="btn border border-sky-400/40 text-sky-300 hover:bg-sky-400/10">Facile</button>
+  </div></div>
+</div>
+{%- endmacro %}
+
+{% macro order_exercise() -%}
+{% set answer = ["El", "perro", "duerme", "en", "la", "cocina"] %}
+<div data-order="{{ answer | join(' ') }}" lang="es" class="flex h-full flex-col gap-6 text-lg">
+  <div role="group" aria-label="Phrase" class="flex flex-wrap gap-2">{% for w in answer %}<div data-slot class="flex h-11 min-w-16 border-b border-neutral-600">{% if w in ["El", "en"] %}<span class="flex flex-1 items-center justify-center px-1">{{ w }}</span>{% endif %}</div>{% endfor %}</div>
+  <div data-bank role="group" aria-label="Mots à placer" class="flex min-h-11 flex-wrap content-start gap-2">{% for w in ["cocina", "duerme", "la", "perro"] %}<button type="button" data-piece class="h-11 rounded-lg border border-line bg-primary px-3 hover:border-neutral-500">{{ w }}</button>{% endfor %}</div>
+  <p data-verdict lang="fr" class="mt-auto text-sm text-neutral-400" aria-live="polite">Le chien dort dans la cuisine.</p>
+</div>
+{%- endmacro %}
+
+{% macro listen_exercise() -%}
+<form data-listen="La lluvia cae sobre la ciudad" class="flex h-full flex-col gap-4">
+  <button type="button" data-speak class="btn-ghost h-16 gap-3">Écouter {{ wave(16) }}</button>
+  <input data-answer required lang="es" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Phrase entendue" placeholder="Écrire la phrase entendue">
+  <button class="btn-accent py-3">Vérifier</button>
+  <p data-verdict class="mt-auto text-sm text-neutral-400" aria-live="polite">La pluie tombe sur la ville.</p>
+</form>
+{%- endmacro %}
+
+{# Sound: bars moving while an ancestor has `data-sound`. #}
+{% macro wave(n) -%}
+<span class="wave flex h-8 items-center gap-0.5" aria-hidden="true">{% for i in range(n) %}<span class="w-0.5 bg-accent" style="height:{{ [30, 60, 90, 50, 100, 70, 40, 80][i % 8] }}%;animation-delay:-{{ (i * 137) % 900 }}ms"></span>{% endfor %}</span>
+{%- endmacro %}

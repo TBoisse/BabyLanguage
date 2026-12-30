@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./landing.css";
 
 @source "../src/babylanguage/templates";
 @source "../src/babylanguage/static/js";

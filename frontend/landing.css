@@ -1,0 +1,51 @@
+/* Animations of the introduction page. */
+@layer components {
+  .wave > span {
+    transform-origin: center;
+  }
+  [data-sound] .wave > span {
+    animation: wave 700ms ease-in-out infinite alternate;
+  }
+  /* Versions of a content stacked in one cell, so that changing never moves the page. */
+  .stack {
+    display: grid;
+  }
+  .stack > * {
+    grid-area: 1 / 1;
+    transition: opacity 400ms, translate 400ms, visibility 400ms;
+  }
+  .stack > :not([data-on]) {
+    visibility: hidden;
+    opacity: 0;
+    translate: 0 12px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-sound] .wave > span {
+      animation: none;
+    }
+  }
+}
+@keyframes wave {
+  from {
+    transform: scaleY(0.25);
+  }
+}
+
+/* The text shown as each kind of source gives it.
+   Out of the layers, to win over the utility classes. */
+.frame p {
+  transition: rotate 400ms;
+}
+.frame[data-frame="youtube"] {
+  align-items: end;
+}
+.frame[data-frame="youtube"] [data-on-source="youtube"] {
+  display: grid;
+}
+.frame[data-frame="video"] [data-on-source="video"] {
+  display: block;
+}
+.frame[data-frame="images"] p {
+  @apply bg-neutral-200 p-4 text-primary;
+  rotate: -3deg;
+}

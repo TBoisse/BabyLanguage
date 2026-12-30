@@ -162,17 +162,19 @@ async def logout():
     return response
 
 
-# --- Planning (home) ---------------------------------------------------------------------
+# --- Home: planning, or introduction page --------------------------------------------------
 
 
 @router.get("/")
 async def planning_page(
     request: Request,
     db: SessionDep,
-    account: WebAccount,
-    profile: WebProfile,
+    account: OptionalAccount,
     back: Annotated[int, Query(ge=0, le=10_000)] = 0,
 ):
+    if account is None:
+        return render(request, "landing/index.html")  # visitor: introduction page
+    profile = await current_profile(request, db, account)
     today = today_for(account)
     return render(
         request,
