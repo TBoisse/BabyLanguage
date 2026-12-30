@@ -8,9 +8,11 @@ token, prefixes are attached to the following word and text inside parentheses (
 「」) is ignored.
 """
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from functools import cache, lru_cache
+from itertools import zip_longest
 
 import fugashi
 import ipadic
@@ -213,6 +215,73 @@ def katakana_to_hiragana(text: str) -> str:
 
 def has_kanji(text: str) -> bool:
     return any("一" <= c <= "鿿" or "㐀" <= c <= "䶿" for c in text)
+
+
+_KANJI_RUN = re.compile(r"([一-鿿㐀-䶿々〆]+)")
+
+
+# Digits whose reading changes before 時 (hours): IPADIC only gives the usual one.
+_HOUR_READINGS = {"四": "ヨ", "七": "シチ", "九": "ク"}
+
+
+def _kana_pattern(kana: str) -> str:
+    """ヶ between kanji is read か, が or こ (一ヶ月, 関ヶ原)."""
+    return "".join(
+        "[けかがこ]" if c in "ヶヵケ" else re.escape(katakana_to_hiragana(c)) for c in kana
+    )
+
+
+def _ruby(token: Token) -> list[tuple[str, str | None]]:
+    """Pieces of a token, the reading being only above its kanji (飲ん -> 飲|の, ん), never above
+    kana: a token whose kana do not match its reading gets none."""
+    if token.reading == "*" or not _KANJI_RUN.search(token.surface):
+        return [(token.surface, None)]
+    reading = katakana_to_hiragana(token.reading)
+    parts = [part for part in _KANJI_RUN.split(token.surface) if part]
+    pattern = "".join(
+        "(.+?)" if _KANJI_RUN.match(part) else f"({_kana_pattern(part)})" for part in parts
+    )
+    if not (found := re.fullmatch(pattern, reading)):
+        return [(token.surface, None)]
+    return [
+        (part, kana if _KANJI_RUN.match(part) else None)
+        for part, kana in zip(parts, found.groups(), strict=True)
+    ]
+
+
+def furigana(texts: list[str]) -> list[list[tuple[str, str | None]]]:
+    """Hiragana reading of the kanji of consecutive texts (segments of an annotated text): for
+    each one, its pieces as (text, reading | None). They are read together, since the reading
+    of a word depends on its context."""
+    pieces: list[tuple[str, str | None]] = []
+    tokens = tokenize("".join(texts))
+    for token, following in zip_longest(tokens, tokens[1:]):
+        if following and following.surface.startswith("時") and token.surface in _HOUR_READINGS:
+            token = replace(token, reading=_HOUR_READINGS[token.surface])
+        if token.gap:
+            pieces.append((token.gap, None))
+        pieces += _ruby(token)
+
+    result = []
+    rest = iter(pieces)
+    piece, kana = "", None
+    for text in texts:
+        found: list[tuple[str, str | None]] = []
+        missing = len(text)
+        while missing:
+            if not piece:
+                piece, kana = next(rest)
+                continue
+            if len(piece) > missing:  # cut by the end of the text: its reading cannot be shared
+                kana = None
+            part, piece = piece[:missing], piece[missing:]
+            missing -= len(part)
+            if kana is None and found and found[-1][1] is None:
+                found[-1] = (found[-1][0] + part, None)
+            else:
+                found.append((part, kana))
+        result.append(found)
+    return result
 
 
 @lru_cache(maxsize=50_000)

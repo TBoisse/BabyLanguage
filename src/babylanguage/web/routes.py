@@ -1,5 +1,6 @@
 """HTML pages (Jinja2). Interactive actions go through the JSON API (auth cookie)."""
 
+import asyncio
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode
@@ -35,6 +36,8 @@ from babylanguage.models import (
     SourceType,
     WordStatus,
 )
+from babylanguage.nlp import japanese
+from babylanguage.nlp.exercises import outer_punctuation
 from babylanguage.security import COOKIE_NAME, OptionalAccount, create_token
 from babylanguage.services import planning, samples, vocabulary
 from babylanguage.services import program as programs
@@ -410,6 +413,13 @@ async def extract_delete(
     return RedirectResponse("/extract", status_code=303)
 
 
+async def _rubies(profile: Profile, segments: list | None) -> list | None:
+    """Readings shown above the kanji of an annotated text (Japanese only)."""
+    if profile.source_lang != "ja" or not segments:
+        return None
+    return await asyncio.to_thread(japanese.furigana, [text for text, _ in segments])
+
+
 @router.get("/extract/{extraction_id}")
 async def extraction_page(
     request: Request, db: SessionDep, account: WebAccount, extraction_id: int
@@ -424,6 +434,7 @@ async def extraction_page(
         extraction=extraction,
         words=detail["words"],
         segments=detail["segments"],
+        rubies=await _rubies(profile, detail["segments"]),
         by_id={w.lemma_id: w for w in detail["words"]},
     )
 
@@ -529,16 +540,19 @@ async def exercise_page(
     if kind == ExerciseKind.READING:
         extraction = await db.get_one(Extraction, item.extraction_id)
         detail = await extraction_api.extraction_detail(db, profile, extraction)
+        segments = await programs.reading_segments(
+            program, exercise, extraction, profile.source_lang
+        )
         context = {
             "title": extraction.display_title,
-            "segments": await programs.reading_segments(
-                program, exercise, extraction, profile.source_lang
-            ),
+            "segments": segments,
+            "rubies": await _rubies(profile, segments),
             "by_id": {w.lemma_id: w for w in detail["words"]},
         }
     elif kind == ExerciseKind.WRITING:
         places, words = await programs.writing_words(exercise, profile.source_lang)
-        context = {"places": places, "words": words}
+        opening, closing = outer_punctuation(item.sentence, profile.source_lang)
+        context = {"places": places, "words": words, "opening": opening, "closing": closing}
     return render(
         request,
         "exercise.html",

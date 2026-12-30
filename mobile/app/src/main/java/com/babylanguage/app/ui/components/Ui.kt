@@ -384,15 +384,3 @@ fun ErrorText(text: String?) {
 fun Label(text: String) {
     Text(text, color = Palette.muted, fontSize = 14.sp)
 }
-
-/** Shown by every tab until the account has a profile. */
-@Composable
-fun NoProfile(onCreate: () -> Unit) {
-    Column {
-        Logo()
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-            Empty("Aucun profil.")
-            Button("Créer un profil", onCreate, Modifier.fillMaxWidth())
-        }
-    }
-}

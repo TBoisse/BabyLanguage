@@ -43,6 +43,25 @@
 </header>
 {%- endmacro %}
 
+{# Colours of the word blocks; the meaning of each one shows in a tooltip (`data-tip` in `app.js`). #}
+{% macro state_legend() -%}
+<ul class="mt-1 -mb-2 -ml-1 flex flex-wrap gap-x-2 text-sm text-neutral-300" aria-label="Couleurs">
+  {% for label, colour, meaning in [
+    ("Inconnu", "bg-neutral-800", "Vous ne l’avez pas encore rencontré dans vos textes."),
+    ("Vu", "bg-red-500", "Vous l’avez rencontré dans au moins un texte, sans choisir de l’apprendre."),
+    ("À apprendre", "bg-orange-500", "Vous l’avez choisi : il sera proposé comme nouveau mot dans Apprendre."),
+    ("En cours", "bg-yellow-400", "Vous l’avez déjà étudié : il revient régulièrement en révision."),
+    ("Appris", "bg-accent", "Vous l’avez marqué comme appris : il n’est plus proposé."),
+  ] %}
+  <li><button type="button" data-tip="{{ meaning }}" aria-describedby="tip" class="flex cursor-help items-center gap-2 rounded-md px-1 py-2 hover:text-neutral-100"><span class="size-3 {{ colour }}"></span><span data-tip-title>{{ label }}</span></button></li>
+  {% endfor %}
+</ul>
+<div id="tip" role="tooltip" class="pointer-events-none fixed z-30 hidden w-64 rounded-lg border border-line bg-surface px-3 py-2 text-sm shadow-xl">
+  <p class="font-medium"></p>
+  <p class="text-neutral-400"></p>
+</div>
+{%- endmacro %}
+
 {% macro word_row(w) -%}
 <li class="word-row grid grid-cols-[1fr_auto] content-between gap-1 p-2" data-lemma="{{ w.lemma_id }}" data-state="{{ 'hidden' if w.hidden else w.status.value }}" data-status="{{ w.status.value }}" data-hidden="{{ 'true' if w.hidden else 'false' }}">
   <span class="min-h-10 text-[40px] leading-none font-extrabold tracking-tighter" title="Rang de fréquence dans la langue">{{ w.rank or "" }}</span>
@@ -66,8 +85,15 @@
 {% if not words %}<p class="py-8 text-center text-neutral-500">{{ empty }}</p>{% endif %}
 {%- endmacro %}
 
-{% macro annotated_text(segments, by_id) -%}
+{# `rubies` (Japanese): for each segment, its pieces with their reading, see `japanese.furigana`. #}
+{% macro annotated_text(segments, by_id, rubies=none) -%}
 <div>
+  {% if rubies %}
+  <label class="mb-3 flex w-fit cursor-pointer items-center gap-2 text-sm text-neutral-400">
+    <button type="button" role="switch" aria-checked="false" id="furigana-toggle" class="switch"></button>
+    Lecture en hiragana
+  </label>
+  {% endif %}
   <div id="color-toggles" class="mb-3 flex flex-wrap gap-x-4 gap-y-2 text-sm text-neutral-400" role="group" aria-label="Couleurs">
     {% for state, label in [("all", "Tous"), ("seen", "Vus"), ("to_learn", "À apprendre"), ("learning", "En cours"), ("known", "Appris")] %}
     <label class="flex cursor-pointer items-center gap-2">
@@ -76,11 +102,18 @@
     </label>
     {% endfor %}
   </div>
-  <div id="annotated-text" class="annotated-text whitespace-pre-wrap wrap-anywhere text-lg leading-loose">
+  <div id="annotated-text" class="annotated-text whitespace-pre-wrap wrap-anywhere text-lg leading-loose data-furigana:leading-[2.75]">
     {%- for text, lemma_id in segments -%}
-    {%- set w = by_id.get(lemma_id) if lemma_id else None -%}
-    {%- if w -%}<span class="word-chip" role="button" tabindex="0" data-lemma="{{ w.lemma_id }}" data-state="{{ 'hidden' if w.hidden else w.status.value }}" data-status="{{ w.status.value }}" data-hidden="{{ 'true' if w.hidden else 'false' }}" data-text="{{ w.text }}" data-reading="{{ w.reading or '' }}" data-translation="{{ w.translation or '' }}">{{ text }}</span>
+    {%- set content -%}
+    {%- if rubies -%}
+    {%- for piece, reading in rubies[loop.index0] -%}
+    {%- if reading -%}<ruby>{{ piece }}<rt>{{ reading }}</rt></ruby>{%- else -%}{{ piece }}{%- endif -%}
+    {%- endfor -%}
     {%- else -%}{{ text }}{%- endif -%}
+    {%- endset -%}
+    {%- set w = by_id.get(lemma_id) if lemma_id else None -%}
+    {%- if w -%}<span class="word-chip" role="button" tabindex="0" data-lemma="{{ w.lemma_id }}" data-state="{{ 'hidden' if w.hidden else w.status.value }}" data-status="{{ w.status.value }}" data-hidden="{{ 'true' if w.hidden else 'false' }}" data-text="{{ w.text }}" data-reading="{{ w.reading or '' }}" data-translation="{{ w.translation or '' }}">{{ content }}</span>
+    {%- else -%}{{ content }}{%- endif -%}
     {%- endfor -%}
   </div>
 </div>

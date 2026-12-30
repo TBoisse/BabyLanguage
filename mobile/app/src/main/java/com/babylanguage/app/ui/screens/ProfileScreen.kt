@@ -257,7 +257,8 @@ private fun NumberField(label: String, value: String, modifier: Modifier, onChan
 @Composable
 private fun Languages(session: Session, counts: Map<Int, Map<String, Int>>) {
     val scope = rememberCoroutineScope()
-    var adding by rememberSaveable { mutableStateOf(session.profiles.isEmpty()) }
+    val none = session.profiles.isEmpty()
+    var adding by rememberSaveable(none) { mutableStateOf(none) } // open again once the last one is deleted
     var source by rememberSaveable { mutableStateOf("fr") }
     var target by rememberSaveable { mutableStateOf("fr") }
     var error by remember { mutableStateOf<String?>(null) }

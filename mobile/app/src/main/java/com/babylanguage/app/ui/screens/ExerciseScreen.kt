@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
-import com.babylanguage.app.Tab
 import com.babylanguage.app.data.Api
 import com.babylanguage.app.data.ApiException
 import com.babylanguage.app.data.Correction
@@ -70,14 +69,12 @@ import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.Speaker
 import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.openTraining
-import com.babylanguage.app.openTab
 import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.AnnotatedText
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Input
 import com.babylanguage.app.ui.components.Logo
-import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.PageLoading
 import com.babylanguage.app.ui.components.PartHeader
 import com.babylanguage.app.ui.components.Shape8
@@ -98,7 +95,7 @@ private val EXERCISE_KEYBOARD = KeyboardOptions(KeyboardCapitalization.None, aut
 
 @Composable
 fun ExerciseScreen(session: Session, nav: NavHostController, part: Part) {
-    val profile = session.profile ?: return NoProfile { nav.openTab(Tab.Profile) }
+    val profile = session.profile ?: return
     val scope = rememberCoroutineScope()
     val path = "/profiles/${profile.id}/program"
     var exercise by remember { mutableStateOf<Exercise?>(null) }

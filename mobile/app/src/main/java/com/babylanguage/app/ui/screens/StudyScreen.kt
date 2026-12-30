@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import com.babylanguage.app.Tab
 import com.babylanguage.app.data.Api
 import com.babylanguage.app.data.Part
 import com.babylanguage.app.data.Profile
@@ -41,13 +40,11 @@ import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.Status
 import com.babylanguage.app.data.Study
 import com.babylanguage.app.data.userMessage
-import com.babylanguage.app.openTab
 import com.babylanguage.app.openTraining
 import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Logo
-import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.PageLoading
 import com.babylanguage.app.ui.components.PartHeader
 import com.babylanguage.app.ui.components.Shape8
@@ -59,7 +56,7 @@ private val CARD_LABELS = mapOf(Status.TO_LEARN to "À APPRENDRE", Status.LEARNI
 
 @Composable
 fun StudyScreen(session: Session, nav: NavHostController) {
-    val profile = session.profile ?: return NoProfile { nav.openTab(Tab.Profile) }
+    val profile = session.profile ?: return
     val scope = rememberCoroutineScope()
     var study by remember { mutableStateOf<Study?>(null) }
     var revealed by remember { mutableStateOf(false) }

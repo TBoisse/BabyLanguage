@@ -491,9 +491,27 @@ if (colorToggles && annotated) {
   });
 }
 
+// Japanese: reading above the kanji, remembered on this device.
+const furiganaToggle = document.getElementById("furigana-toggle");
+if (furiganaToggle && annotated) {
+  const FURIGANA_KEY = "furigana";
+  const showReadings = (on) => {
+    furiganaToggle.setAttribute("aria-checked", String(on));
+    annotated.toggleAttribute("data-furigana", on);
+  };
+  showReadings(localStorage.getItem(FURIGANA_KEY) === "true");
+  furiganaToggle.addEventListener("click", () => {
+    const on = furiganaToggle.getAttribute("aria-checked") !== "true";
+    showReadings(on);
+    localStorage.setItem(FURIGANA_KEY, String(on));
+  });
+}
+
 document.getElementById("copy-text")?.addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText(annotated.textContent); // absent without HTTPS
+    const text = annotated.cloneNode(true);
+    for (const reading of text.querySelectorAll("rt")) reading.remove();
+    await navigator.clipboard.writeText(text.textContent); // absent without HTTPS
     toast("Texte copié");
   } catch {
     toast("Copie impossible dans ce navigateur");
@@ -568,7 +586,7 @@ if (study && profileId) {
     $("study-empty").classList.toggle("flex", !card);
     if (!card) {
       $("study-empty-text").textContent = data.total
-        ? "Session du jour terminée."
+        ? "Vocabulaire du jour terminé."
         : "Rien à réviser aujourd'hui.";
       return;
     }
@@ -768,6 +786,12 @@ if (exercise && profileId) {
     const button = document.getElementById("check");
     const words = [...bank.children];
     bank.style.minHeight = `${bank.offsetHeight}px`; // the button does not move
+    const texts = new Map(words.map((word) => [word, word.textContent]));
+    const capitalize = () => { // the first word of the sentence, whichever it is
+      for (const [word, text] of texts) {
+        word.textContent = word.parentElement === slots[0] ? text[0].toUpperCase() + text.slice(1) : text;
+      }
+    };
     for (const word of words) {
       word.addEventListener("click", () => {
         if (busy) return;
@@ -778,6 +802,7 @@ if (exercise && profileId) {
           const following = words.slice(words.indexOf(word) + 1);
           bank.insertBefore(word, following.find((w) => w.parentElement === bank) ?? null);
         }
+        capitalize();
         button.disabled = bank.childElementCount > 0;
         (bank.firstElementChild ?? button).focus();
       });
@@ -790,82 +815,277 @@ if (exercise && profileId) {
     const synthesis = window.speechSynthesis;
     const codes = lang === "nb" ? ["nb", "no"] : [lang];
     synthesis?.getVoices(); // starts loading the voices (asynchronous in Chrome)
-    speak.addEventListener("click", () => {
+    const findVoice = () => {
       const voices = synthesis?.getVoices() ?? [];
       const voice = voices.find((v) => codes.includes(v.lang.toLowerCase().split(/[-_]/)[0]));
-      if (!synthesis || (voices.length && !voice)) {
+      return { voice, missing: !synthesis || (voices.length > 0 && !voice) };
+    };
+    const showLeft = () => {
+      speak.removeAttribute("aria-label");
+      speak.textContent = `Écouter (${left})`;
+      speak.disabled = left <= 0;
+    };
+    const play = () => {
+      const { voice, missing } = findVoice(); // the voices may have been loaded meanwhile
+      if (missing) {
+        showLeft();
         toast(`Aucune voix en ${langName} sur cet appareil`);
         return;
       }
-      if (synthesis.speaking || synthesis.pending) return;
       const utterance = new SpeechSynthesisUtterance(speak.dataset.sentence);
       utterance.lang = voice?.lang ?? lang;
       if (voice) utterance.voice = voice;
       utterance.addEventListener("start", () => { // counted only if it is really played
         left -= 1;
-        speak.textContent = `Écouter (${left})`;
-        speak.disabled = left <= 0;
+        showLeft();
         api(`${path}/listens`, { method: "POST", body: JSON.stringify({ number: Number(number) }) }).catch(fail);
       });
       utterance.addEventListener("error", (e) => {
+        showLeft();
         if (!["canceled", "interrupted"].includes(e.error)) toast("Lecture impossible");
       });
       synthesis.speak(utterance);
+    };
+
+    // First playback of the page: three dots turn green one after the other while the voice loads.
+    const LOADING_STEP = 500; // ms: 3 dots, then the sentence after 4 steps (2 s)
+    let loaded = false;
+    let loading = false;
+    const load = () => {
+      loading = true;
+      // A silent utterance loads the voice, and lets Safari speak later, out of the click.
+      const silent = new SpeechSynthesisUtterance(".");
+      const { voice } = findVoice();
+      silent.volume = 0;
+      silent.lang = voice?.lang ?? lang;
+      if (voice) silent.voice = voice;
+      synthesis.speak(silent);
+
+      const dots = Array.from({ length: 3 }, () => {
+        const dot = document.createElement("span");
+        dot.className = "size-2 rounded-full bg-neutral-600 transition-colors";
+        return dot;
+      });
+      const row = document.createElement("span");
+      row.className = "flex h-6 items-center gap-2";
+      row.append(...dots);
+      speak.setAttribute("aria-label", "Chargement de la voix");
+      speak.replaceChildren(row);
+      dots.forEach((dot, i) => setTimeout(() => dot.classList.replace("bg-neutral-600", "bg-accent"), (i + 1) * LOADING_STEP));
+      setTimeout(() => {
+        loading = false;
+        loaded = true;
+        if (!speak.classList.contains("hidden")) play(); // hidden: answered meanwhile
+      }, (dots.length + 1) * LOADING_STEP);
+    };
+
+    speak.addEventListener("click", () => {
+      if (loading) return;
+      if (findVoice().missing) {
+        toast(`Aucune voix en ${langName} sur cet appareil`);
+        return;
+      }
+      if (synthesis.speaking || synthesis.pending) return;
+      if (loaded) play(); else load();
       input.focus();
     });
   }
 
-  // Speaking: recorded here, transcribed and corrected by the server.
-  if (record) {
-    const maxDuration = 30_000;
-    let recorder = null;
-    const send = async (blob) => {
-      record.disabled = true;
-      record.textContent = "Analyse…";
-      try {
-        const body = new FormData();
-        body.append("file", blob, "speech");
-        body.append("number", number);
-        showCorrection(await api(`${path}/speech`, { method: "POST", body }));
-      } catch (error) {
-        fail(error);
-      } finally {
-        record.disabled = false;
-        record.textContent = "Recommencer";
-      }
-    };
-    record.addEventListener("click", async () => {
-      if (recorder) {
-        recorder.stop();
-        return;
-      }
-      if (!navigator.mediaDevices || !window.MediaRecorder) { // absent without HTTPS
-        toast("Enregistrement impossible dans ce navigateur");
-        return;
-      }
-      record.disabled = true;
-      let stream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      } catch {
-        toast("Accès au micro refusé");
-        return;
-      } finally {
-        record.disabled = false;
-      }
-      const chunks = [];
-      recorder = new MediaRecorder(stream);
-      const timer = setTimeout(() => recorder?.stop(), maxDuration);
-      recorder.addEventListener("dataavailable", (e) => chunks.push(e.data));
-      recorder.addEventListener("stop", () => {
-        clearTimeout(timer);
-        for (const track of stream.getTracks()) track.stop();
-        const blob = new Blob(chunks, { type: recorder.mimeType });
-        recorder = null;
-        send(blob);
-      });
-      recorder.start();
-      record.textContent = "Arrêter";
+  // Speaking: see `setUpSpeaking`.
+  if (record) setUpSpeaking(record, async (blob) => {
+    const body = new FormData();
+    body.append("file", blob, "speech");
+    body.append("number", number);
+    return api(`${path}/speech`, { method: "POST", body });
+  }, showCorrection, fail);
+}
+
+/* --- Speaking: recorded here, transcribed and corrected by the server ------------------- */
+
+/** Recorder of a sentence: levels of the voice while recording, stop after a silence, then the
+    recording can be played, deleted or sent. `send` gives the correction of a recording. */
+function setUpSpeaking(record, send, showCorrection, fail) {
+  const MAX_DURATION = 30_000; // ms, like the other durations
+  const SILENCE = 1_300;
+  const TICK = 50;
+  const BARS = 48;
+  const MIN_VOICE = 0.01; // level (RMS) under which nothing is a voice
+
+  const $ = (id) => document.getElementById(id);
+  const status = $("recording-status");
+  const play = $("take-play");
+  const remove = $("take-delete");
+  const submit = $("take-send");
+  const bars = Array.from({ length: BARS }, () => {
+    const bar = document.createElement("span");
+    bar.className = "h-full flex-1 rounded-full bg-neutral-600";
+    return bar;
+  });
+  $("recording-levels").append(...bars);
+
+  let recorder = null;
+  let take = null; // { blob, url, audio, duration }
+
+  const toggle = (element, shown) => {
+    element.classList.toggle("hidden", !shown);
+    if (element !== record) element.classList.toggle("flex", shown);
+  };
+  const showTime = (ms) => { $("recording-time").textContent = `${(ms / 1000).toFixed(1).replace(".", ",")} s`; };
+  const draw = (levels, isGreen) => bars.forEach((bar, i) => {
+    bar.style.transform = `scaleY(${Math.max(0.06, Math.min(1, Math.sqrt(levels[i] ?? 0) * 2))})`;
+    bar.classList.toggle("bg-accent", isGreen(i));
+    bar.classList.toggle("bg-neutral-600", !isGreen(i));
+  });
+
+  const stopPlaying = () => {
+    if (!take) return;
+    take.audio.pause();
+    take.audio.currentTime = 0;
+    play.textContent = "Réécouter";
+    draw(take.levels, () => true);
+    showTime(take.duration);
+  };
+  const discard = () => {
+    if (!take) return;
+    take.audio.pause();
+    URL.revokeObjectURL(take.url);
+    take = null;
+    play.textContent = "Réécouter";
+    toggle($("take"), false);
+    toggle($("recording"), false);
+    toggle(record, true);
+  };
+
+  const keep = (blob, levels, duration, heard) => {
+    // The whole recording in the bars: loudest level of each part.
+    const size = Math.max(1, levels.length / BARS);
+    const summary = bars.map((_, i) => Math.max(0, ...levels.slice(Math.floor(i * size), Math.ceil((i + 1) * size))));
+    const url = URL.createObjectURL(blob);
+    take = { blob, url, duration, levels: summary, audio: new Audio(url) };
+    take.audio.addEventListener("ended", stopPlaying);
+    const { audio } = take;
+    audio.addEventListener("timeupdate", () => {
+      if (audio.paused) return;
+      const position = audio.currentTime * 1000;
+      draw(summary, (i) => i / BARS <= position / duration);
+      showTime(position);
     });
-  }
+    draw(summary, () => true);
+    showTime(duration);
+    status.textContent = heard ? "Voix enregistrée" : "Aucune voix détectée : réécoutez avant d'envoyer";
+    toggle(record, false);
+    toggle($("take"), true);
+    submit.focus();
+  };
+
+  /** Follows the level of the microphone and stops the recorder; returns what it measured. */
+  const listen = (stream) => {
+    const context = new AudioContext();
+    context.resume(); // Safari starts it suspended
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 2048;
+    context.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const started = performance.now();
+    const levels = [];
+    const voiced = [];
+    let noise = null; // background level: falls at once, rises very slowly
+    let lastVoice = null;
+    const timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(samples);
+      const level = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+      noise = noise === null || level < noise ? level : noise + (level - noise) * 0.001;
+      const now = performance.now();
+      const voice = level > Math.max(MIN_VOICE, noise * 3);
+      if (voice) {
+        if (lastVoice === null) status.textContent = "Voix captée";
+        lastVoice = now;
+      }
+      levels.push(level);
+      voiced.push(voice);
+      const first = Math.max(0, levels.length - BARS);
+      draw(levels.slice(first), (i) => Boolean(voiced[first + i]));
+      showTime(now - started);
+      // The silence before the first word does not count: time to read the sentence.
+      if ((lastVoice !== null && now - lastVoice >= SILENCE) || now - started >= MAX_DURATION) stop();
+    }, TICK);
+    return () => {
+      clearInterval(timer);
+      context.close();
+      return { levels, duration: performance.now() - started, heard: lastVoice !== null };
+    };
+  };
+  const stop = () => { if (recorder?.state === "recording") recorder.stop(); };
+
+  record.addEventListener("click", async () => {
+    if (recorder) {
+      stop();
+      return;
+    }
+    if (!navigator.mediaDevices || !window.MediaRecorder) { // absent without HTTPS
+      toast("Enregistrement impossible dans ce navigateur");
+      return;
+    }
+    record.disabled = true;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      toast("Accès au micro refusé");
+      return;
+    } finally {
+      record.disabled = false;
+    }
+    const chunks = [];
+    recorder = new MediaRecorder(stream);
+    status.textContent = "Parlez, l'enregistrement s'arrête après 1,3 s de silence";
+    const finish = listen(stream);
+    recorder.addEventListener("dataavailable", (e) => chunks.push(e.data));
+    recorder.addEventListener("stop", () => {
+      const { levels, duration, heard } = finish();
+      for (const track of stream.getTracks()) track.stop();
+      const blob = new Blob(chunks, { type: recorder.mimeType });
+      recorder = null;
+      record.textContent = "Recommencer";
+      keep(blob, levels, duration, heard);
+    });
+    recorder.start();
+    record.textContent = "Arrêter";
+    toggle($("recording"), true);
+  });
+
+  play.addEventListener("click", async () => {
+    if (!take.audio.paused) {
+      stopPlaying();
+      return;
+    }
+    try {
+      play.textContent = "Arrêter la lecture";
+      await take.audio.play();
+    } catch (error) {
+      if (error.name === "AbortError") return; // stopped or deleted meanwhile
+      stopPlaying();
+      toast("Lecture impossible");
+    }
+  });
+  remove.addEventListener("click", () => {
+    discard();
+    record.focus();
+  });
+  submit.addEventListener("click", async () => {
+    stopPlaying();
+    const buttons = [play, remove, submit];
+    for (const button of buttons) button.disabled = true;
+    submit.textContent = "Analyse…";
+    try {
+      const correction = await send(take.blob);
+      discard();
+      showCorrection(correction);
+    } catch (error) {
+      fail(error); // the recording is kept: it can be sent again
+    } finally {
+      for (const button of buttons) button.disabled = false;
+      submit.textContent = "Envoyer";
+    }
+  });
 }

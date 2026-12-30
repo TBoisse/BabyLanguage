@@ -72,7 +72,6 @@ import com.babylanguage.app.ui.components.Confirmation
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.LibraryFilters
 import com.babylanguage.app.ui.components.Logo
-import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.PageLoading
 import com.babylanguage.app.ui.components.PageTitle
 import com.babylanguage.app.ui.components.Pager
@@ -99,7 +98,7 @@ private val VERBS = mapOf(
 
 @Composable
 fun LearnScreen(session: Session, nav: NavHostController) {
-    val profile = session.profile ?: return NoProfile { nav.openTab(Tab.Profile) }
+    val profile = session.profile ?: return
     val scope = rememberCoroutineScope()
     val path = "/profiles/${profile.id}/program"
     var training by remember(profile.id) { mutableStateOf<Training?>(null) }

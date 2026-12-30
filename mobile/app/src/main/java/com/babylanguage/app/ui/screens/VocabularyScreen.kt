@@ -62,13 +62,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.navigation.NavHostController
-import com.babylanguage.app.Tab
 import com.babylanguage.app.data.Api
 import com.babylanguage.app.data.Coverage
 import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.Word
 import com.babylanguage.app.data.userMessage
-import com.babylanguage.app.openTab
 import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.AppIcon
 import com.babylanguage.app.ui.components.Chip
@@ -77,7 +75,6 @@ import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Input
 import com.babylanguage.app.ui.components.Loading
 import com.babylanguage.app.ui.components.Logo
-import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.PageTitle
 import com.babylanguage.app.ui.components.Shape8
 import com.babylanguage.app.ui.components.WordMenu
@@ -115,7 +112,7 @@ private val FILTERS = listOf(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VocabularyScreen(session: Session, nav: NavHostController) {
-    val profile = session.profile ?: return NoProfile { nav.openTab(Tab.Profile) }
+    val profile = session.profile ?: return
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf("") }

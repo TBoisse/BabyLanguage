@@ -31,7 +31,7 @@ async def create_profile(db: SessionDep, account: Account, data: ProfileIn) -> P
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Ce profil existe déjà") from None
+        raise HTTPException(status.HTTP_409_CONFLICT, "Cette session existe déjà") from None
     return profile
 
 

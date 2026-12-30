@@ -65,7 +65,6 @@ import com.babylanguage.app.data.Session
 import com.babylanguage.app.data.fileInfo
 import com.babylanguage.app.data.userMessage
 import com.babylanguage.app.openExtraction
-import com.babylanguage.app.openTab
 import com.babylanguage.app.ui.Palette
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.Check
@@ -76,7 +75,6 @@ import com.babylanguage.app.ui.components.ImageList
 import com.babylanguage.app.ui.components.Input
 import com.babylanguage.app.ui.components.LibraryFilters
 import com.babylanguage.app.ui.components.Logo
-import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.PageTitle
 import com.babylanguage.app.ui.components.Pager
 import com.babylanguage.app.ui.components.SEARCH_DELAY
@@ -97,7 +95,7 @@ private const val MAX_IMAGES = 50 // same limit as the server
 
 @Composable
 fun ExtractScreen(session: Session, nav: NavHostController) {
-    val profile = session.profile ?: return NoProfile { nav.openTab(Tab.Profile) }
+    val profile = session.profile ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf("text") }

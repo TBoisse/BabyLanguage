@@ -11,6 +11,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -56,6 +57,8 @@ class Session(application: Application) : AndroidViewModel(application) {
         val me = async { Api.get<Account>("/auth/me") }
         val list = async { Api.get<List<Profile>>("/profiles") }
         val langs = async { Api.get<List<Language>>("/languages") }
+        // Everything is received before anything changes: `profile` must not be null meanwhile.
+        awaitAll(me, list, langs)
         account = me.await()
         profiles = list.await()
         languages = langs.await().associateBy { it.code }

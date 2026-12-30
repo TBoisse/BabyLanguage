@@ -2,7 +2,7 @@
 
 import pytest
 
-from babylanguage.nlp.japanese import reading, units
+from babylanguage.nlp.japanese import furigana, reading, units
 from babylanguage.nlp.pipeline import analyze, analyze_form
 from babylanguage.nlp.rules import RuleContext
 from babylanguage.services.relemmatize import relemma
@@ -44,6 +44,30 @@ def test_reading_in_hiragana_only_with_kanji():
     assert reading("飲む") == "のむ"
     assert reading("勉強") == "べんきょう"
     assert reading("ゆっくり") is None
+
+
+def test_furigana_is_above_the_kanji_only():
+    assert furigana(["水を", "飲んでいる", "。"]) == [
+        [("水", "みず"), ("を", None)],
+        [("飲", "の"), ("んでいる", None)],
+        [("。", None)],
+    ]
+    assert furigana(["買い物"]) == [[("買", "か"), ("い", None), ("物", "もの")]]
+
+
+def test_furigana_is_never_above_kana():
+    assert furigana(["関ヶ原"]) == [[("関", "せき"), ("ヶ", None), ("原", "はら")]]
+    assert furigana(["一ヶ月"]) == [[("一", "いち"), ("ヶ", None), ("月", "げつ")]]
+
+
+def test_furigana_of_hours():
+    assert furigana(["七時に"])[0][:2] == [("七", "しち"), ("時", "じ")]
+    assert furigana(["七"]) == [[("七", "なな")]]
+
+
+def test_furigana_keeps_the_text():
+    texts = ["  東", "京で\n\n人々が ", "", "ABC１０を見る。 "]
+    assert ["".join(t for t, _ in pieces) for pieces in furigana(texts)] == texts
 
 
 def _words(text: str) -> list[str]:

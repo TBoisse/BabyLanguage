@@ -90,6 +90,15 @@ def split_tiles(sentence: str, code: str) -> list[Tile]:
     return tiles
 
 
+def outer_punctuation(sentence: str, code: str) -> tuple[str, str]:
+    """Punctuation before the first word and after the last one; a full stop when the source
+    has nothing at the end (title, subtitle)."""
+    words = _TILE.search(sentence)
+    start, end = words.span() if words else (0, len(sentence))
+    default = "。" if code == "ja" else "."
+    return sentence[:start].strip(), sentence[end:].strip() or default
+
+
 def shuffled(tiles: list[Tile]) -> list[str]:
     """Words in a random order, never the right one."""
     words = [tile.text for tile in tiles]

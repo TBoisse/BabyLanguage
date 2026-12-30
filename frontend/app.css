@@ -34,6 +34,11 @@
     @apply rounded-lg border border-line bg-surface px-3 py-2 text-neutral-100 outline-none
       placeholder:text-neutral-500 focus:border-accent;
   }
+  /* Own chevron: browsers stick theirs to the border, whatever the padding. */
+  select {
+    @apply appearance-none bg-size-[1rem] bg-position-[right_0.75rem_center] bg-no-repeat pr-10;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
 }
 
 @utility btn {
@@ -100,6 +105,14 @@
   .annotated-text[data-off~="learning"] .word-chip[data-state="learning"],
   .annotated-text[data-off~="known"] .word-chip[data-state="known"] {
     @apply bg-transparent;
+  }
+
+  /* Japanese: reading above the kanji, once switched on. */
+  .annotated-text rt {
+    @apply hidden text-[0.6em] leading-none text-neutral-400 select-none;
+  }
+  .annotated-text[data-furigana] rt {
+    display: revert;
   }
 
   .switch {

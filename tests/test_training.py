@@ -8,6 +8,7 @@ from babylanguage.nlp.exercises import (
     correct,
     correct_order,
     masked,
+    outer_punctuation,
     pick_sentences,
     reading_section,
     shuffled,
@@ -139,6 +140,19 @@ def test_split_tiles(code, sentence, words):
     assert [t.text for t in tiles] == words
     assert [sentence[t.start : t.end].casefold() for t in tiles] == [w.casefold() for w in words]
     assert correct_order(sentence, words, code)[0].correct
+
+
+@pytest.mark.parametrize(
+    ("code", "sentence", "marks"),
+    [
+        ("es", "¿Dónde está mi casa?", ("¿", "?")),
+        ("fr", "Où est l'homme ?", ("", "?")),
+        ("fr", "Le chien dort ici", ("", ".")),
+        ("ja", "パンを食べました", ("", "。")),
+    ],
+)
+def test_outer_punctuation(code, sentence, marks):
+    assert outer_punctuation(sentence, code) == marks
 
 
 def test_shuffled_is_never_the_solution():

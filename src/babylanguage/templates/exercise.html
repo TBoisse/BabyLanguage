@@ -16,7 +16,7 @@
   {% if kind == "reading" %}
   <section class="flex flex-col gap-3">
     <h1 class="font-medium">{{ title }}</h1>
-    {{ annotated_text(segments, by_id) }}
+    {{ annotated_text(segments, by_id, rubies) }}
   </section>
   <button type="button" id="exercise-next" class="btn-accent py-3">Passage lu</button>
 
@@ -24,7 +24,21 @@
   <section class="flex flex-col gap-4">
     {% if kind == "speaking" %}
     <p lang="{{ lang }}" class="text-2xl leading-relaxed">{{ item.sentence }}</p>
+    <div id="recording" class="hidden flex-col gap-2">
+      <div class="flex items-center gap-3">
+        <div id="recording-levels" class="flex h-12 flex-1 items-center gap-0.5" aria-hidden="true"></div>
+        <span id="recording-time" class="text-sm tabular-nums text-neutral-400"></span>
+      </div>
+      <p id="recording-status" class="text-sm text-neutral-400" role="status"></p>
+    </div>
     <button type="button" id="record" class="btn-ghost py-3">Enregistrer</button>
+    <div id="take" class="hidden flex-col gap-2">
+      <div class="grid gap-2 sm:grid-cols-2">
+        <button type="button" id="take-play" class="btn-ghost py-3">Réécouter</button>
+        <button type="button" id="take-delete" class="btn-ghost py-3">Supprimer l'enregistrement</button>
+      </div>
+      <button type="button" id="take-send" class="btn-accent py-3">Envoyer</button>
+    </div>
 
     {% else %}
     <form id="answer-form" class="flex flex-col gap-4">
@@ -34,7 +48,13 @@
       {% else %}
       <div id="word-order" lang="{{ lang }}" class="flex flex-col gap-6 text-lg">
         <div role="group" aria-label="Phrase" class="flex flex-wrap gap-2">
-          {% for word in places %}<div data-slot class="flex h-11 min-w-16 border-b {{ 'border-transparent' if word else 'border-neutral-600' }}">{% if word %}<span class="flex flex-1 items-center justify-center px-1">{{ word }}</span>{% endif %}</div>{% endfor %}
+          {% for word in places %}
+          <div class="flex items-center gap-1">
+            {% if loop.first and opening %}<span>{{ opening }}</span>{% endif %}
+            <div data-slot class="flex h-11 empty:min-w-16 border-b {{ 'border-transparent' if word else 'border-neutral-600' }}">{% if word %}<span class="flex flex-1 items-center justify-center px-1">{{ word[0] | upper ~ word[1:] if loop.first else word }}</span>{% endif %}</div>
+            {% if loop.last %}<span>{{ closing }}</span>{% endif %}
+          </div>
+          {% endfor %}
         </div>
         <div id="word-bank" role="group" aria-label="Mots à placer" class="flex flex-wrap content-start gap-2">
           {% for word in words %}<button type="button" data-word class="h-11 rounded-lg border border-line bg-surface px-3 hover:border-neutral-500">{{ word }}</button>{% endfor %}

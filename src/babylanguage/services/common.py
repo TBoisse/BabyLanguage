@@ -15,5 +15,5 @@ def today_for(account: Account) -> date:
 async def get_owned_profile(db: AsyncSession, account: Account, profile_id: int) -> Profile:
     profile = await db.get(Profile, profile_id)
     if profile is None or profile.account_id != account.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profil introuvable")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session introuvable")
     return profile

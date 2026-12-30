@@ -72,7 +72,6 @@ import com.babylanguage.app.ui.components.Card
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.LanguagePair
 import com.babylanguage.app.ui.components.Logo
-import com.babylanguage.app.ui.components.NoProfile
 import com.babylanguage.app.ui.components.PageLoading
 import com.babylanguage.app.ui.components.ProgressLine
 import com.babylanguage.app.ui.components.Shape8
@@ -92,7 +91,7 @@ private fun daysInARow(n: Int) = "$n jour${if (n > 1) "s" else ""} d'affilée"
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlanningScreen(session: Session, nav: NavHostController) {
-    val profile = session.profile ?: return NoProfile { nav.openTab(Tab.Profile) }
+    val profile = session.profile ?: return
     val scope = rememberCoroutineScope()
     val path = "/profiles/${profile.id}"
     var planning by remember(profile.id) { mutableStateOf<Planning?>(null) }

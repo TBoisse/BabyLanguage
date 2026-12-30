@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import annotated_text, back_link, word_list %}
+{% from "macros.html" import annotated_text, back_link, state_legend, word_list %}
 {% block title %}Extraction · BabyLanguage{% endblock %}
 {% block content %}
 <div class="mb-6 flex items-center gap-1">
@@ -16,10 +16,18 @@
     <button type="button" id="copy-text" class="ml-auto px-3 py-2 text-neutral-400 hover:text-neutral-100">Copier le texte</button>
   </div>
   {% endif %}
-  <div data-flex data-panel="words" class="flex flex-col">{{ word_list(words, "Aucun mot retenu dans cette source.") }}</div>
+  <div data-flex data-panel="words" class="flex flex-col">
+    {% if words %}
+    <div class="mb-6 max-w-prose">
+      <p class="text-sm text-neutral-400">Chaque bloc donne le rang du mot dans la langue, sa {{ "lecture, sa " if profile.source_lang == "ja" }}traduction, ses occurrences dans la source et vos rencontres. Les mots les plus présents dans le texte extrait viennent en premier. La couleur indique où vous en êtes.</p>
+      {{ state_legend() }}
+    </div>
+    {% endif %}
+    {{ word_list(words, "Aucun mot retenu dans cette source.") }}
+  </div>
   {% if segments %}
   <div data-panel="text" class="hidden">
-  {{ annotated_text(segments, by_id) }}
+  {{ annotated_text(segments, by_id, rubies) }}
   </div>
   {% endif %}
 {% elif extraction.status.value == "failed" %}

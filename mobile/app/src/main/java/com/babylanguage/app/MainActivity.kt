@@ -4,6 +4,8 @@ import android.graphics.Color.TRANSPARENT
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -120,8 +123,10 @@ private fun SignedIn(session: Session) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route.orEmpty()
+    val noProfile = session.profile == null
     // The other pages belong to a tab, like on the website.
     val currentTab = when {
+        noProfile -> Tab.Profile
         route.startsWith("train/") -> Tab.Learn
         route.startsWith("extraction/") -> Tab.Extract
         else -> Tab.entries.find { it.route == route } ?: Tab.Planning
@@ -131,6 +136,7 @@ private fun SignedIn(session: Session) {
         containerColor = Palette.primary,
         bottomBar = {
             BottomBar(currentTab) { tab ->
+                if (noProfile) return@BottomBar // to be created first
                 // Tab of the page displayed: back to its first page.
                 if (tab != currentTab || !nav.popBackStack(tab.route, inclusive = false)) nav.openTab(tab)
             }
@@ -145,23 +151,38 @@ private fun SignedIn(session: Session) {
                 .imePadding()
                 .padding(horizontal = 16.dp),
         ) {
-            composable(Tab.Planning.route) { PlanningScreen(session, nav) }
-            composable(Tab.Extract.route) { ExtractScreen(session, nav) }
-            composable(Tab.Vocabulary.route) { VocabularyScreen(session, nav) }
-            composable(Tab.Learn.route) { LearnScreen(session, nav) }
-            composable(Tab.Profile.route) { ProfileScreen(session) }
+            composable(Tab.Planning.route) { NeedsProfile(session) { PlanningScreen(session, nav) } }
+            composable(Tab.Extract.route) { NeedsProfile(session) { ExtractScreen(session, nav) } }
+            composable(Tab.Vocabulary.route) { NeedsProfile(session) { VocabularyScreen(session, nav) } }
+            composable(Tab.Learn.route) { NeedsProfile(session) { LearnScreen(session, nav) } }
+            composable(Tab.Profile.route) {
+                // Nothing to go back to without a profile: "back" leaves the app.
+                val activity = LocalActivity.current
+                BackHandler(enabled = noProfile) { activity?.finish() }
+                ProfileScreen(session)
+            }
             composable("train/{part}", arguments = listOf(navArgument("part") { type = NavType.StringType })) {
-                when (val part = Part.of(it.arguments!!.getString("part").orEmpty())) {
-                    null -> Unit
-                    Part.Vocabulary -> StudyScreen(session, nav)
-                    else -> ExerciseScreen(session, nav, part)
+                NeedsProfile(session) {
+                    when (val part = Part.of(it.arguments!!.getString("part").orEmpty())) {
+                        null -> Unit
+                        Part.Vocabulary -> StudyScreen(session, nav)
+                        else -> ExerciseScreen(session, nav, part)
+                    }
                 }
             }
             composable("extraction/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType })) {
-                ExtractionScreen(session, nav, it.arguments!!.getInt("id"))
+                NeedsProfile(session) { ExtractionScreen(session, nav, it.arguments!!.getInt("id")) }
             }
         }
+        // After the NavHost, which must have set the graph.
+        LaunchedEffect(noProfile) { if (noProfile) nav.openTab(Tab.Profile) }
     }
+}
+
+/** Until the account has a profile, every page is the one where it is created, like on the website. */
+@Composable
+private fun NeedsProfile(session: Session, page: @Composable () -> Unit) {
+    if (session.profile == null) ProfileScreen(session) else page()
 }
 
 /** 5 icons on one line; the active icon is slightly bigger and shows its title. */
