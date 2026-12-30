@@ -18,7 +18,7 @@
   {% endif %}
   <div data-flex data-panel="words" class="flex flex-col">
     {% if words %}
-    <div class="mb-6 max-w-prose">
+    <div class="mb-6">
       <p class="text-sm text-neutral-400">Chaque bloc donne le rang du mot dans la langue, sa {{ "lecture, sa " if profile.source_lang == "ja" }}traduction, ses occurrences dans la source et vos rencontres. Les mots les plus présents dans le texte extrait viennent en premier. La couleur indique où vous en êtes.</p>
       {{ state_legend() }}
     </div>
