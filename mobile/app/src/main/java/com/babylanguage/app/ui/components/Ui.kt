@@ -2,6 +2,8 @@
 
 package com.babylanguage.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -75,12 +78,31 @@ import okio.source
 val Shape8 = RoundedCornerShape(8.dp)
 val Shape12 = RoundedCornerShape(12.dp)
 
+/** `loading`: dots instead of the label, this many of them green. */
 @Composable
-fun Button(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, ghost: Boolean = false, danger: Boolean = false, enabled: Boolean = true) {
+fun Button(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    ghost: Boolean = false,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    loading: Int? = null,
+) {
     val color = if (danger) Palette.strongRed else Palette.accent
     val padding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
     val faded = modifier.alpha(if (enabled) 1f else 0.4f)
-    val content: @Composable () -> Unit = { Text(label, fontWeight = FontWeight.Medium, fontSize = 15.sp) }
+    val content: @Composable () -> Unit = {
+        if (loading == null) {
+            Text(label, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+        } else {
+            // The label stays, invisible, so that the button keeps its size.
+            Box(Modifier.clearAndSetSemantics { contentDescription = "Chargement" }, contentAlignment = Alignment.Center) {
+                Text(label, fontWeight = FontWeight.Medium, fontSize = 15.sp, modifier = Modifier.alpha(0f))
+                LoadingDots(loading)
+            }
+        }
+    }
     if (ghost) {
         OutlinedButton(
             onClick, faded, enabled, shape = Shape8, contentPadding = padding,
@@ -97,6 +119,19 @@ fun Button(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, gh
                 disabledContentColor = Palette.primary,
             ),
         ) { content() }
+    }
+}
+
+/** Number of dots of a loading button. */
+const val LOADING_DOTS = 3
+
+@Composable
+private fun LoadingDots(green: Int) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(LOADING_DOTS) { i ->
+            val color by animateColorAsState(if (i < green) Palette.accent else Palette.faint, tween(150), label = "dot")
+            Box(Modifier.size(8.dp).background(color, CircleShape))
+        }
     }
 }
 

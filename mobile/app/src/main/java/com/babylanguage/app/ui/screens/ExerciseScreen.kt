@@ -81,6 +81,7 @@ import com.babylanguage.app.ui.components.AnnotatedText
 import com.babylanguage.app.ui.components.Button
 import com.babylanguage.app.ui.components.ErrorText
 import com.babylanguage.app.ui.components.Input
+import com.babylanguage.app.ui.components.LOADING_DOTS
 import com.babylanguage.app.ui.components.Logo
 import com.babylanguage.app.ui.components.PageLoading
 import com.babylanguage.app.ui.components.PartHeader
@@ -104,6 +105,7 @@ import okhttp3.RequestBody.Companion.asRequestBody
 private const val MAX_RECORDING_MS = 30_000L
 private const val SILENCE_MS = 1_300L // stops the recording once a voice was heard
 private const val TICK_MS = 50L
+private const val LOADING_STEP_MS = 500L // of the dots, before the first playback
 private const val BARS = 48
 private val EXERCISE_KEYBOARD = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Done)
 
@@ -284,20 +286,45 @@ private fun Listening(
     DisposableEffect(speaker) { onDispose { speaker.release() } }
     var left by remember { mutableStateOf(exercise.listensLeft) }
     var answer by remember { mutableStateOf("") }
+    var loaded by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf<Int?>(null) } // green dots
 
-    fun listen() {
-        val problem = speaker.speak(
+    fun show(problem: String?) =
+        onError(if (problem == Speaker.NO_VOICE) "Aucune voix en ${session.languageName(language).lowercase()} sur cet appareil" else problem)
+
+    fun play() = show(
+        speaker.speak(
             exercise.sentence.orEmpty(),
             onStart = { // counted only if it is really played
                 left -= 1
                 onListened()
             },
             onError = { onError("Lecture impossible") },
-        )
-        onError(if (problem == Speaker.NO_VOICE) "Aucune voix en ${session.languageName(language).lowercase()} sur cet appareil" else problem)
+        ),
+    )
+
+    // First playback: three dots turn green one after the other while the voice loads, then it is read.
+    fun listen() {
+        if (loading != null) return
+        if (loaded) return play()
+        val problem = speaker.warmUp()
+        show(problem)
+        if (problem == null) loading = 0
+    }
+    if (loading != null && !over) { // answered meanwhile: nothing is read
+        LaunchedEffect(Unit) {
+            for (green in 1..LOADING_DOTS) {
+                delay(LOADING_STEP_MS)
+                loading = green
+            }
+            delay(LOADING_STEP_MS)
+            loading = null
+            loaded = true
+            play()
+        }
     }
 
-    if (!over) Button("Écouter ($left)", ::listen, Modifier.fillMaxWidth(), ghost = true, enabled = left > 0)
+    if (!over) Button("Écouter ($left)", ::listen, Modifier.fillMaxWidth(), ghost = true, enabled = left > 0, loading = loading)
     Input(answer, { if (!over) answer = it.take(1000) }, "Écrire la phrase entendue", singleLine = false, keyboardOptions = EXERCISE_KEYBOARD)
     if (!over) Button("Vérifier", { onAnswer(answer) }, Modifier.fillMaxWidth(), enabled = !busy && answer.isNotBlank())
 }

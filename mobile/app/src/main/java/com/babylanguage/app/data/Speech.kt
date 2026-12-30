@@ -5,6 +5,7 @@ package com.babylanguage.app.data
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -18,29 +19,43 @@ class Speaker(context: Context, private val language: String) {
     private var status: Int? = null // null: still starting
     private val engine = TextToSpeech(context.applicationContext) { main.post { status = it } }
 
+    private var warming = false // the silent text of `warmUp` may still be playing
+
+    /** Error to show when nothing can be read, or null; chooses the voice. */
+    private fun problem(): String? {
+        if (status != TextToSpeech.SUCCESS) return "Aucune synthèse vocale sur cet appareil"
+        val tags = if (language == "nb") listOf("nb-NO", "no-NO") else listOf(language)
+        return if (tags.none { engine.setLanguage(Locale.forLanguageTag(it)) >= TextToSpeech.LANG_AVAILABLE }) NO_VOICE else null
+    }
+
+    /** Loads the voice with a silent text, before the first sentence. Returns an error to show, or null. */
+    fun warmUp(): String? {
+        if (status == null) return null // `speak` tells if it never starts
+        problem()?.let { return it }
+        val silent = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0f) }
+        warming = engine.speak(".", TextToSpeech.QUEUE_FLUSH, silent, "silent") == TextToSpeech.SUCCESS
+        return null
+    }
+
     /** Returns an error to show, or null when the sentence is about to be played. */
     fun speak(text: String, onStart: () -> Unit, onError: () -> Unit): String? {
-        when (status) {
-            null -> return "La voix se prépare, réessayer dans un instant"
-            TextToSpeech.SUCCESS -> Unit
-            else -> return "Aucune synthèse vocale sur cet appareil"
-        }
-        if (engine.isSpeaking) return null
-        val tags = if (language == "nb") listOf("nb-NO", "no-NO") else listOf(language)
-        if (tags.none { engine.setLanguage(Locale.forLanguageTag(it)) >= TextToSpeech.LANG_AVAILABLE }) return NO_VOICE
+        if (status == null) return "La voix se prépare, réessayer dans un instant"
+        if (engine.isSpeaking && !warming) return null
+        warming = false
+        problem()?.let { return it }
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {
-                main.post(onStart)
+                if (id == SENTENCE) main.post(onStart)
             }
 
             override fun onDone(id: String?) = Unit
 
             @Suppress("OVERRIDE_DEPRECATION") // still abstract
             override fun onError(id: String?) {
-                main.post(onError)
+                if (id == SENTENCE) main.post(onError)
             }
         })
-        val queued = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sentence")
+        val queued = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, SENTENCE)
         return if (queued == TextToSpeech.SUCCESS) null else "Lecture impossible"
     }
 
@@ -49,6 +64,7 @@ class Speaker(context: Context, private val language: String) {
     companion object {
         /** The caller names the language. */
         const val NO_VOICE = "Aucune voix"
+        private const val SENTENCE = "sentence"
     }
 }
 

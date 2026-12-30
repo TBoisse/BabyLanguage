@@ -75,7 +75,7 @@ keyPassword=…
   exercises, microphone recording for the speaking ones).
 - The introduction page is on the website only: the app opens on the sign-in screen (`LoginScreen`).
 - `ui/Theme.kt`: website palette and word state colours. `ui/components/`: shared widgets, line icons, word blocks, their legend and
-  "⋯" menu (optimistic update), annotated text, ordered image list, filters and pages of the library, confirmation dialog. `ui/screens/`: one file per screen; `LearnScreen` =
+  "⋯" menu (optimistic update), annotated text (and the readings above its kanji), ordered image list, filters and pages of the library, confirmation dialog. `ui/screens/`: one file per screen; `LearnScreen` =
   today's parts and the month, or the choice of a program, `StudyScreen` = vocabulary, `ExerciseScreen` = the four kinds of exercises.
 
 The microphone permission is asked at the first speaking exercise. Listening needs a voice of the learned language on the
