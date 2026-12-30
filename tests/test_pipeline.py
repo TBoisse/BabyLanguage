@@ -220,6 +220,15 @@ def test_places_need_a_capitalised_proper_noun():
     assert result.counts["nice"] == 2  # the adjective, also at the start of a sentence
 
 
+def test_drop_paragraph_marks():
+    from babylanguage.nlp.detection import drop_paragraph_marks
+
+    text = "+/- “Hola”.\r\n\r\n+/- Era tarde.\n +/-\tFin, +/- igual.\n+/- 5 minutos"
+    assert drop_paragraph_marks(text) == (
+        "“Hola”.\r\n\r\nEra tarde.\nFin, +/- igual.\n+/- 5 minutos"
+    )
+
+
 def test_join_sentence_lines():
     from babylanguage.nlp.detection import join_sentence_lines
 

@@ -73,8 +73,9 @@ fun AnnotatedText(detail: ExtractionDetail, onWord: (Word) -> Unit) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val density = LocalDensity.current
     val blocks = remember(layout, marks) {
-        // A layout of the previous text may still be there for one frame.
-        layout?.takeIf { it.layoutInput.text == text }?.let { with(density) { blocks(it, marks, TEXT_SIZE.toPx(), 2.dp.toPx()) } }.orEmpty()
+        // A layout of the previous text may still be there for one frame. Only the characters are compared:
+        // Compose adds the styles of the links to the text it lays out.
+        layout?.takeIf { it.layoutInput.text.text == text.text }?.let { with(density) { blocks(it, marks, TEXT_SIZE.toPx(), 2.dp.toPx()) } }.orEmpty()
     }
 
     Column {

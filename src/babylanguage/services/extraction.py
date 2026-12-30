@@ -27,7 +27,7 @@ from babylanguage.models import (
     WordStatus,
 )
 from babylanguage.nlp import media, ocr
-from babylanguage.nlp.detection import WrongLanguageError, join_sentence_lines
+from babylanguage.nlp.detection import WrongLanguageError, drop_paragraph_marks, join_sentence_lines
 from babylanguage.nlp.pipeline import ExtractionResult, extract_words
 from babylanguage.services import dictionary, uploads
 from babylanguage.services.lemmas import upsert_lemmas
@@ -66,7 +66,7 @@ def _process(
     if not text.strip():
         raise media.MediaError("Aucun texte trouvé dans la source")
     # Stored and displayed as analysed: sentences cut by a line break are put back together.
-    text = join_sentence_lines(text, profile.source_lang)
+    text = join_sentence_lines(drop_paragraph_marks(text), profile.source_lang)
     return text, extract_words(text, profile.source_lang, profile.target_lang, places, lexicon)
 
 

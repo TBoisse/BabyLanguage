@@ -80,6 +80,15 @@ _ENDS_SENTENCE = re.compile(r"(?:[.!?…]+(?:[^\S\n]*[\"'»”’)\]])*|[。！�
 _NO_SPACE_LANGUAGES = frozenset({"ja"})
 
 
+# "+/-" before a paragraph (mark left by some websites when a text is copied), not before a number.
+_PARAGRAPH_MARK = re.compile(r"^[^\S\n]*\+/-(?!\s*\d)[^\S\n]*", re.MULTILINE)
+
+
+def drop_paragraph_marks(text: str) -> str:
+    """Removes the "+/-" found at the start of the lines of a copied text."""
+    return _PARAGRAPH_MARK.sub("", text)
+
+
 def join_sentence_lines(text: str, code: str) -> str:
     """Joins the lines of a sentence cut by a line break (subtitles, transcripts): a single
     line break not preceded by final punctuation becomes a space. Line breaks after the end
