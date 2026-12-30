@@ -103,6 +103,8 @@ class Profile(Base):
     train_listening: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     train_speaking: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     train_writing: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Keys of the texts offered (`services/samples.py`) already extracted or deleted.
+    samples_done: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

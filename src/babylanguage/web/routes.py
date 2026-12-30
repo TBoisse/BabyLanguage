@@ -27,9 +27,16 @@ from babylanguage.api.schemas import ProfileIn, RegisterIn
 from babylanguage.config import get_settings
 from babylanguage.db import SessionDep
 from babylanguage.languages import LANGUAGES
-from babylanguage.models import Account, Extraction, Profile, SourceType, WordStatus
+from babylanguage.models import (
+    Account,
+    Extraction,
+    ExtractionStatus,
+    Profile,
+    SourceType,
+    WordStatus,
+)
 from babylanguage.security import COOKIE_NAME, OptionalAccount, create_token
-from babylanguage.services import planning, vocabulary
+from babylanguage.services import planning, samples, vocabulary
 from babylanguage.services import program as programs
 from babylanguage.services.common import get_owned_profile, today_for
 from babylanguage.services.extraction import library_page, library_totals
@@ -300,6 +307,8 @@ async def extract_page(
         totals=await library_totals(db, profile) if intro == "numbers" else None,
         source=source_type or "",
         q=q,
+        samples=samples.offered(profile),
+        samples_level=samples.LEVEL,
         max_images=extraction_api.MAX_IMAGES,
         error=error,
     )
@@ -316,6 +325,25 @@ async def extract_text(
         return RedirectResponse("/extract", status_code=303)
     extraction = await extraction_api.create_text_extraction(db, profile, text[:500_000], title)
     return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
+
+
+@router.post("/extract/samples/{key}")
+async def extract_sample(db: SessionDep, profile: WebProfile, key: str):
+    """A text offered becomes a normal extraction, and is not offered any more."""
+    sample = next((s for s in samples.offered(profile) if s.key == key), None)
+    if sample is None:
+        return RedirectResponse("/extract", status_code=303)
+    extraction = await extraction_api.create_text_extraction(db, profile, sample.text, sample.title)
+    if extraction.status == ExtractionStatus.DONE:
+        await samples.mark_done(db, profile, key)
+    return RedirectResponse(f"/extract/{extraction.id}", status_code=303)
+
+
+@router.post("/extract/samples/{key}/delete")
+async def sample_delete(db: SessionDep, profile: WebProfile, key: str):
+    if any(s.key == key for s in samples.offered(profile)):
+        await samples.mark_done(db, profile, key)
+    return RedirectResponse("/extract", status_code=303)
 
 
 @router.post("/extract/youtube")

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import library_fields, library_pager %}
+{% from "macros.html" import icon, library_fields, library_pager %}
 {% block title %}Extraire · BabyLanguage{% endblock %}
 {% block content %}
 {% set src = LANGUAGES[profile.source_lang] %}
@@ -39,6 +39,33 @@
     </ul>
   </form>
   </section>
+
+  {% if samples %}
+  {# Texts offered: read here, they become normal extractions once extracted. #}
+  <section class="min-w-0">
+    <h2 class="mb-2 font-semibold">Textes proposés <span class="font-normal text-neutral-500">niveau {{ samples_level }}</span></h2>
+    <ul class="border-t border-line">
+      {% for sample in samples %}
+      <li class="border-b border-line">
+        <details class="group">
+          <summary class="flex list-none items-center gap-3 px-2 py-3 hover:bg-surface [&::-webkit-details-marker]:hidden">
+            <span class="min-w-0 flex-1 truncate" lang="{{ profile.source_lang }}">{{ sample.title }}</span>
+            <span class="text-sm tabular-nums text-neutral-400">{{ sample.words }} mots</span>
+            {{ icon("down", "size-5 text-neutral-400 transition-transform group-open:rotate-180") }}
+          </summary>
+          <div class="px-2 pt-2 pb-6">
+            <p lang="{{ profile.source_lang }}" class="max-w-prose leading-relaxed whitespace-pre-line">{{ sample.text }}</p>
+            <div class="mt-6 flex gap-2">
+              <form method="post" action="/extract/samples/{{ sample.key }}" class="extract-form flex"><button class="btn-accent">Extraire</button></form>
+              <form method="post" action="/extract/samples/{{ sample.key }}/delete" class="flex"><button class="btn-ghost" data-confirm="Supprimer ce texte ?" data-confirm-text="Il ne vous sera plus proposé." data-confirm-label="Supprimer le texte" data-confirm-keep="Garder le texte" data-confirm-danger>Supprimer</button></form>
+            </div>
+          </div>
+        </details>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 
   <section class="min-w-0">
     <div class="mb-3 flex gap-6 border-b border-line text-sm" role="tablist">
